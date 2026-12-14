@@ -1213,7 +1213,7 @@ def test_tiktok_dm_collects_identity_before_confirmation_and_links(tiktok_intake
     assert row["state"] == "waiting" and not synthesis
     with connect() as db:
         assert db.execute("SELECT count(*) AS n FROM crm.contacts").fetchone()["n"] == 0
-        # Exercise the already configured, two-recipient internal outbox.
+        # A configured Pasadía dispatcher must not notify on an ordinary lead.
         db.execute(
             "INSERT INTO crm.lead_notice_config(singleton,enabled,owner_id,profile_id,account_id,credential_revision,document_revision,activated_at,next_hour,next_daily,recipients) SELECT true,true,owner_id,profile_id,'notice-account',credential_revision,credential_revision,now(),now(),now(),%s FROM crm.tiktok_intake_config",
             (
@@ -1252,7 +1252,7 @@ def test_tiktok_dm_collects_identity_before_confirmation_and_links(tiktok_intake
             db.execute("SELECT count(*) AS n FROM crm.deals WHERE stage='new'").fetchone()["n"] == 1
         )
         assert (
-            db.execute("SELECT count(*) AS n FROM crm.lead_notice_deliveries").fetchone()["n"] == 2
+            db.execute("SELECT count(*) AS n FROM crm.lead_notice_deliveries").fetchone()["n"] == 0
         )
     incoming("Nombre completo: Mariana Torres\nCelular: 3001110099", suffix="repeat")
     onboarding.tick()
