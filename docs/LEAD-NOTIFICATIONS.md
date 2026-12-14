@@ -15,7 +15,7 @@ replace any destination by name.
   Accepted notices are unchanged; a previously reserved delivery becomes unknown
   and is not retried. Lead intake and Sara's customer replies continue unchanged.
 - A verified incoming window permits a plain-text notice. Outside that window,
-  the exact approved es_CO utility template
+  the exact approved Spanish (`es`) utility template
   `jardines_equipo_pasadia_inscripcion_v1` is mandatory. The dispatcher never
   substitutes the old lead template. Until the new template is approved, blocked
   deliveries remain pending; submit it through the authorized operator flow below.

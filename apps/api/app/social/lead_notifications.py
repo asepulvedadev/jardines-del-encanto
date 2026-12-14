@@ -20,6 +20,7 @@ LOCK = 9142072
 LEAD_TEMPLATE = "jardines_equipo_nuevo_lead_v1"
 REPORT_TEMPLATE = "jardines_equipo_reporte_leads_v1"
 PASADIA_TEMPLATE = "jardines_equipo_pasadia_inscripcion_v1"
+PASADIA_LANGUAGE = "es"
 LEAD_BODY = (
     "Nuevo lead registrado en Jardines del Encanto.\nNombre: {{1}}.\n"
     "Celular: {{2}}.\nOrigen: {{3}}.\nAviso interno para el equipo comercial."
@@ -385,14 +386,16 @@ def prepare(credentials, row, event):
         except HTTPException as error:
             if error.detail != "zernio_window_unconfirmed":
                 raise
+    kind = event["kind"]
     name, expected = {
         "pasadia": (PASADIA_TEMPLATE, PASADIA_BODY),
         "lead": (LEAD_TEMPLATE, LEAD_BODY),
-    }.get(event["kind"], (REPORT_TEMPLATE, REPORT_BODY))
+    }.get(kind, (REPORT_TEMPLATE, REPORT_BODY))
+    language = PASADIA_LANGUAGE if kind == "pasadia" else "es_CO"
     templates = [
         t
         for t in _notice_templates(credentials, row["account_id"])
-        if t.get("name") == name and t.get("language") == "es_CO"
+        if t.get("name") == name and t.get("language") == language
     ]
     if len(templates) != 1:
         raise HTTPException(409, "notice_template_pending")
@@ -412,7 +415,7 @@ def prepare(credentials, row, event):
             "accountId": row["account_id"],
             "participantId": row["recipient_phone"].lstrip("+"),
             "templateName": name,
-            "templateLanguage": "es_CO",
+            "templateLanguage": language,
             "templateParams": params,
         },
         None,
@@ -610,6 +613,7 @@ def submit_templates():
     ]
     if cfg["mode"] == "pasadia":
         templates = [(PASADIA_TEMPLATE, PASADIA_BODY, ["Ana Prueba", "+573001234567", "3"])]
+    language = PASADIA_LANGUAGE if cfg["mode"] == "pasadia" else "es_CO"
     for name, body, examples in templates:
         with connect() as db:
             db.execute("SELECT pg_advisory_lock(9142040)")
@@ -634,7 +638,7 @@ def submit_templates():
                             {
                                 "accountId": cfg["account_id"],
                                 "name": name,
-                                "language": "es_CO",
+                                "language": language,
                                 "category": "UTILITY",
                                 "components": [
                                     {
@@ -645,7 +649,7 @@ def submit_templates():
                                 ],
                             },
                         )
-                        template = reviews.validated_template(result.get("template"), name)
+                        template = reviews.validated_template(result.get("template"), name, language=language)
                         status, provider_id = template["status"], template["id"]
                     except HTTPException:
                         pass

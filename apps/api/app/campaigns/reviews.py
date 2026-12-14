@@ -256,11 +256,11 @@ def submit(slug, data, admin):
         )
 
 
-def validated_template(template, name, provider_id=None):
+def validated_template(template, name, provider_id=None, *, language="es_CO"):
     if (
         not isinstance(template, dict)
         or template.get("name") != name
-        or template.get("language") != "es_CO"
+        or template.get("language") != language
         or template.get("status") not in STATUSES
         or template.get("category") not in {"MARKETING", "UTILITY", "AUTHENTICATION"}
         or not isinstance(template.get("id"), str)

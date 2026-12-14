@@ -432,7 +432,7 @@ def test_pasadia_notice_without_verified_window_requires_its_own_approved_templa
     monkeypatch.setattr(notices, "_catalog", None)
     template = {
         "id": "fixture", "name": "jardines_equipo_pasadia_inscripcion_v1",
-        "language": "es_CO", "status": "APPROVED",
+        "language": "es", "status": "APPROVED",
         "components": [{"type": "BODY", "text": (
             "Nueva inscripción al pasadía de Jardines del Encanto.\n"
             "Nombre: {{1}}.\nCelular: {{2}}.\nPersonas inscritas: {{3}}.\n"
@@ -445,5 +445,9 @@ def test_pasadia_notice_without_verified_window_requires_its_own_approved_templa
     operation, body, thread = notices.prepare({"profile_id": "fixture"}, row, event)
     assert (operation, thread) == ("open", None)
     assert body["participantId"] == "573001111111"
+    assert body["templateLanguage"] == "es"
     assert body["templateParams"] == ["Ana {{2}}", "+573009999992", "3"]
     assert notices.content(event)[0].count("+573009999992") == 1
+    template["language"] = "es_CO"
+    with pytest.raises(notices.HTTPException, match="notice_template_pending"):
+        notices.prepare({"profile_id": "fixture"}, row, event)
