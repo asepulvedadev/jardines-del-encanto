@@ -1,10 +1,26 @@
-# Internal lead notifications
+# Internal notifications
 
-Owner-authorized notices go only to the current **Johan and Andrés** developer
-numbers already configured in Sara WhatsApp. They are separate from customer
-replies and never give the public agent an outbound or administrator tool.
+The internal dispatcher is separate from Hermes and public Sara replies. The
+Pasadía mode in migration 093 preserves the existing approved recipient roster,
+account, and enabled state. It does not enable a previously paused dispatcher or
+replace any destination by name.
 
-## Timing and content
+## Current mode: Pasadía registrations
+
+- A new registration from the public form or the CRM queues one notification per
+  existing internal recipient. The message contains the registrant's name, mobile
+  and total number of attendees, not the coupon or payment data. An idempotent
+  replay, payment update, or historical registration does not trigger a new notice.
+- The cutover cancels pending new-lead notices and hourly/daily lead reports.
+  Accepted notices are unchanged; a previously reserved delivery becomes unknown
+  and is not retried. Lead intake and Sara's customer replies continue unchanged.
+- A verified incoming window permits a plain-text notice. Outside that window,
+  the exact approved es_CO utility template
+  `jardines_equipo_pasadia_inscripcion_v1` is mandatory. The dispatcher never
+  substitutes the old lead template. Until the new template is approved, blocked
+  deliveries remain pending; submit it through the authorized operator flow below.
+
+## Historical lead mode (inactive after the cutover)
 
 - Each genuinely inserted CRM contact creates an atomic outbox event and one
   delivery per recipient. Phone-conflict replays produce no new event.
@@ -25,8 +41,12 @@ replies and never give the public agent an outbound or administrator tool.
 
 ## Explicit production activation
 
-Deploy the additive migration and worker through the normal verified CI release.
-Then, inside the authorized project API maintenance session, call:
+Deploy the migration and dispatcher through the normal verified CI release.
+Migration 093 automatically switches previously enabled configurations to
+Pasadía mode. Do not reconfigure an enabled installation. If no approved
+configuration exists, an authorized operator can activate it with the following
+maintenance commands. If already configured, use only the template submission
+step after authorization:
 
 ```python
 from app.crm.database import connect

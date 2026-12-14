@@ -48,6 +48,7 @@ def configured(authenticated, monkeypatch):
             (Jsonb(DOCUMENT),),
         )
         notices.configure(db, actor["id"])
+        db.execute("UPDATE crm.lead_notice_config SET mode='leads'")
     return session
 
 
@@ -380,3 +381,69 @@ def test_catalog_accepts_106_approved_templates(monkeypatch):
     entries = [{"name": str(i)} for i in range(106)]
     monkeypatch.setattr(notices.workflow, "_request", lambda *a, **kw: {"success": True, "templates": entries})
     assert notices._notice_templates({}, "account") == entries
+
+
+def test_pasadia_mode_only_notifies_existing_recipients_on_new_registration(configured, monkeypatch):
+    from uuid import uuid4
+
+    from app.crm import pasadia
+
+    with connect() as db:
+        db.execute("UPDATE crm.lead_notice_config SET mode='pasadia'")
+    insert()
+    with connect() as db:
+        notices.schedule(db, TIME + timedelta(hours=12))
+    assert deliveries() == []
+    phone = "573009999992"
+    data = pasadia.Registration(
+        name="Asistente de prueba", phone=phone, with_transport=2, without_transport=1,
+        request_id=uuid4(),
+    )
+    coupon = pasadia.register(data, None)
+    assert pasadia.register(data, None)["id"] == coupon["id"]
+    with connect() as db:
+        event = db.execute("SELECT * FROM crm.lead_notice_events").fetchone()
+    assert event["kind"] == "pasadia"
+    message, params = notices.content(event)
+    assert "pasadía" in message and "Personas inscritas: 3" in message
+    assert params == ["Asistente de prueba", "+" + phone, "3"]
+    assert {d["recipient_phone"] for d in deliveries()} == {
+        recipient["phone"] for recipient in DOCUMENT["developers"]
+    }
+    prepared = []
+    monkeypatch.setattr(
+        notices, "prepare",
+        lambda _, row, evt: ("reply", {"message": notices.content(evt)[0]}, row["conversation_id"]),
+    )
+
+    def send(credentials, operation, payload, thread, key):
+        prepared.append((thread, payload["message"]))
+        return {"data": {"id": "receipt", "conversationId": thread}}
+
+    monkeypatch.setattr(notices, "send", send)
+    notices.tick()
+    notices.tick()
+    assert len(prepared) == 2
+    assert {d["state"] for d in deliveries()} == {"accepted"}
+
+
+def test_pasadia_notice_without_verified_window_requires_its_own_approved_template(monkeypatch):
+    monkeypatch.setattr(notices, "read_thread", lambda *args: None)
+    monkeypatch.setattr(notices, "_catalog", None)
+    template = {
+        "id": "fixture", "name": "jardines_equipo_pasadia_inscripcion_v1",
+        "language": "es_CO", "status": "APPROVED",
+        "components": [{"type": "BODY", "text": (
+            "Nueva inscripción al pasadía de Jardines del Encanto.\n"
+            "Nombre: {{1}}.\nCelular: {{2}}.\nPersonas inscritas: {{3}}.\n"
+            "Aviso interno para el equipo comercial."
+        )}],
+    }
+    row = {"account_id": "account", "recipient_phone": "+573001111111", "conversation_id": None}
+    event = {"kind": "pasadia", "payload": {"name": "Ana {{2}}", "phone": "+573009999992", "people": 3}}
+    monkeypatch.setattr(notices, "_fetch_catalog", lambda *args: [template])
+    operation, body, thread = notices.prepare({"profile_id": "fixture"}, row, event)
+    assert (operation, thread) == ("open", None)
+    assert body["participantId"] == "573001111111"
+    assert body["templateParams"] == ["Ana {{2}}", "+573009999992", "3"]
+    assert notices.content(event)[0].count("+573009999992") == 1

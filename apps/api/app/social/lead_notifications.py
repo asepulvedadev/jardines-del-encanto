@@ -19,9 +19,15 @@ ZONE = ZoneInfo("America/Bogota")
 LOCK = 9142072
 LEAD_TEMPLATE = "jardines_equipo_nuevo_lead_v1"
 REPORT_TEMPLATE = "jardines_equipo_reporte_leads_v1"
+PASADIA_TEMPLATE = "jardines_equipo_pasadia_inscripcion_v1"
 LEAD_BODY = (
     "Nuevo lead registrado en Jardines del Encanto.\nNombre: {{1}}.\n"
     "Celular: {{2}}.\nOrigen: {{3}}.\nAviso interno para el equipo comercial."
+)
+PASADIA_BODY = (
+    "Nueva inscripción al pasadía de Jardines del Encanto.\n"
+    "Nombre: {{1}}.\nCelular: {{2}}.\nPersonas inscritas: {{3}}.\n"
+    "Aviso interno para el equipo comercial."
 )
 REPORT_BODY = (
     "Reporte interno de Jardines del Encanto: {{1}}.\nTotal acumulado: {{2}}.\n"
@@ -127,7 +133,7 @@ def configure(db, owner_id):
        profile_id=EXCLUDED.profile_id,account_id=EXCLUDED.account_id,
        credential_revision=EXCLUDED.credential_revision,document_revision=EXCLUDED.document_revision,
        recipients=EXCLUDED.recipients,activated_at=EXCLUDED.activated_at,
-       next_hour=EXCLUDED.next_hour,next_daily=EXCLUDED.next_daily,enabled=true""",
+       next_hour=EXCLUDED.next_hour,next_daily=EXCLUDED.next_daily,enabled=true,mode=EXCLUDED.mode""",
         (
             owner_id,
             credentials["profile_id"],
@@ -144,7 +150,7 @@ def configure(db, owner_id):
         db,
         {"id": owner_id},
         "lead.notifications.enable",
-        {"timezone": "America/Bogota", "daily_hour": 22, "recipients": 2},
+        {"timezone": "America/Bogota", "mode": "pasadia", "recipients": 2},
     )
 
 
@@ -215,7 +221,7 @@ def tiktok_chats(db, cutoff):
 
 def schedule(db, value):
     cfg = db.execute(
-        "SELECT * FROM crm.lead_notice_config WHERE singleton AND enabled FOR UPDATE"
+        "SELECT * FROM crm.lead_notice_config WHERE singleton AND enabled AND mode='leads' FOR UPDATE"
     ).fetchone()
     if not cfg or (cfg["report_starts_at"] and value < cfg["report_starts_at"]):
         return
@@ -261,7 +267,9 @@ def schedule(db, value):
 
 def content(event):
     p = event["payload"]
-    if event["kind"] == "lead":
+    if event["kind"] == "pasadia":
+        params, body = [p["name"], p["phone"], p["people"]], PASADIA_BODY
+    elif event["kind"] == "lead":
         source = p["origin"]
         fair_label = {
             "soacha_2026": "Feria Soacha",
@@ -303,10 +311,8 @@ def content(event):
             [label, str(p["total"]), total, str(p["today"]), daily, str(p["hour"])],
             REPORT_BODY,
         )
-    for index, value in enumerate(params, 1):
-        value = " ".join(str(value).split())[:1024]
-        params[index - 1] = value
-        body = body.replace("{{" + str(index) + "}}", value)
+    params = [" ".join(str(value).split())[:1024] for value in params]
+    body = re.sub(r"\{\{([1-6])\}\}", lambda match: params[int(match[1]) - 1], body)
     return body, params
 
 
@@ -379,8 +385,10 @@ def prepare(credentials, row, event):
         except HTTPException as error:
             if error.detail != "zernio_window_unconfirmed":
                 raise
-    name = LEAD_TEMPLATE if event["kind"] == "lead" else REPORT_TEMPLATE
-    expected = LEAD_BODY if event["kind"] == "lead" else REPORT_BODY
+    name, expected = {
+        "pasadia": (PASADIA_TEMPLATE, PASADIA_BODY),
+        "lead": (LEAD_TEMPLATE, LEAD_BODY),
+    }.get(event["kind"], (REPORT_TEMPLATE, REPORT_BODY))
     templates = [
         t
         for t in _notice_templates(credentials, row["account_id"])
@@ -429,6 +437,7 @@ def guard(db, cfg):
         not fresh
         or not fresh["enabled"]
         or fresh["epoch"] != cfg["epoch"]
+        or fresh["mode"] != cfg["mode"]
         or not agent
         or not agent["enabled"]
         or identity(agent["document"]) != cfg["document_revision"]
@@ -478,7 +487,9 @@ def tick():
                     event = db.execute(
                         "SELECT * FROM crm.lead_notice_events WHERE id=%s", (row["event_id"],)
                     ).fetchone()
-                    if event["epoch"] != cfg["epoch"]:
+                    if event["epoch"] != cfg["epoch"] or (
+                        (event["kind"] == "pasadia") != (cfg["mode"] == "pasadia")
+                    ):
                         raise HTTPException(409, "notice_authorization_revoked")
                     if event["kind"] == "lead":
                         contact = db.execute(
@@ -582,7 +593,7 @@ def submit_templates():
         ).fetchone()
         if not cfg:
             raise HTTPException(409, "notice_not_configured")
-    for name, body, examples in [
+    templates = [
         (LEAD_TEMPLATE, LEAD_BODY, ["Ana Prueba", "+573001234567", "WhatsApp"]),
         (
             REPORT_TEMPLATE,
@@ -596,7 +607,10 @@ def submit_templates():
                 "3",
             ],
         ),
-    ]:
+    ]
+    if cfg["mode"] == "pasadia":
+        templates = [(PASADIA_TEMPLATE, PASADIA_BODY, ["Ana Prueba", "+573001234567", "3"])]
+    for name, body, examples in templates:
         with connect() as db:
             db.execute("SELECT pg_advisory_lock(9142040)")
             db.execute("SELECT pg_advisory_lock(2026111105)")
@@ -650,7 +664,7 @@ def submit_templates():
 def status():
     with connect() as db:
         cfg = db.execute(
-            "SELECT enabled,activated_at,next_hour,next_daily,worker_last_tick,report_fair,report_starts_at FROM crm.lead_notice_config WHERE singleton"
+            "SELECT enabled,activated_at,next_hour,next_daily,worker_last_tick,report_fair,report_starts_at,mode FROM crm.lead_notice_config WHERE singleton"
         ).fetchone()
         rows = db.execute(
             "SELECT state,error,count(*) AS count FROM crm.lead_notice_deliveries GROUP BY state,error"
