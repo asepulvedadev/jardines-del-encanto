@@ -154,9 +154,9 @@ psycopg-binary==3.3.8 ; implementation_name != 'pypy' \
     --hash=sha256:c3a8420317a3b3910a08b77a952ef8f8051da61622c6a2e03fc51b75761c6acf \
     --hash=sha256:e42c0e37eaed1ff03c24008561bca218eae8ec5ca4405a37897c6245ead8d612
     # via psycopg
-pwdlib==0.3.1 \
-    --hash=sha256:2ffd1955c92190d5bfbdc5071bf7d422568b83f943453ebd3d43d031ccba37b1 \
-    --hash=sha256:944fa439198bed8ac3ea63dac76ea4ae43e2a35f4f21e9e725e82d3c2b97d6a5
+pwdlib==0.4.2 \
+    --hash=sha256:5e03f706382a040a04139f2bbb3378fa964661f8a74e1cec8da34a221c801bcf \
+    --hash=sha256:8f74cfd9c602982a9a05240c5b6484e384d732a891fd3c44befba2be9c4a4748
     # via jardines-api
 pycparser==3.12 ; implementation_name != 'PyPy' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
