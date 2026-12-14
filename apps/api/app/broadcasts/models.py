@@ -34,6 +34,8 @@ class Confirm(Input):
 
 
 class Filter(Input):
+    fair: Literal["all", "soacha_2026", "kennedy_2026_12_06", "suba_2026_12_13", "pasadia_2026_12_20"] = "all"
+    period: Literal["all", "through_nov22", "from_nov23"] = "all"
     campaign_id: UUID | None = None
     cold_only: bool = False
     cohort: Literal["campaign", "template", "imported", "other"] | None = None

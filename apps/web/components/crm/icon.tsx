@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 const paths = {
+  document: "M14 2H5v20h14V7zM14 2v6h5M8 12h8M8 16h8",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
   history: "M3 11a9 9 0 1 1 3 7M3 4v7h7M12 7v5l3 2",
   refresh: "M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6",

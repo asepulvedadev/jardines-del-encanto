@@ -35,11 +35,13 @@ test("optimized gallery files exist within the web delivery budget", async () =>
   }
 });
 
-test("the event and contact draft retain the corrected venue and Sara welcomes the new campaign", async () => {
+test("the Soacha archive retains the corrected venue and Sara welcomes the active Pasadía", async () => {
   const event = await source("apps/web/lib/soacha-event.ts");
   const welcome = await source("apps/api/app/social/onboarding.py");
+  const pasadia = await source("apps/api/app/social/pasadia_knowledge.py");
   assert.equal((event.match(/Cámara de Comercio de Bogotá en Soacha/g) ?? []).length, 2);
-  assert.match(welcome, /domingo veintinueve de noviembre/);
+  assert.match(welcome, /PRIVATE_INVITATION\s+if campaign_active\(\)/);
+  assert.match(pasadia, /domingo 20 de diciembre/);
   for (const content of [event, welcome]) assert.doesNotMatch(content, /Cámara de Comercio de Soacha/);
 });
 

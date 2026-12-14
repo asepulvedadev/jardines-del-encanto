@@ -71,7 +71,14 @@ from test_crm import authenticated  # noqa: F401
 from test_whatsapp_agent import DOC, configured, payload, send  # noqa: F401
 
 from app.crm.database import connect
-from app.social import media, media_process, onboarding, onboarding_transport, whatsapp_audio
+from app.social import (
+    followup_audio,
+    media,
+    media_process,
+    onboarding,
+    onboarding_transport,
+    whatsapp_audio,
+)
 from app.voice import service as voice
 
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"fixture-audio" * 5
@@ -82,6 +89,9 @@ def intake(configured, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
     monkeypatch.setattr(onboarding, "WELCOME_UNTIL", datetime.now(UTC) + timedelta(days=7))
+    monkeypatch.setattr(onboarding, "campaign_active", lambda: False)
+    # This fixture models the welcome sequence, not a separately generated follow-up.
+    monkeypatch.setattr(followup_audio, "respond", lambda *_: None)
     client, owner, credentials = configured
     monkeypatch.setattr(
         whatsapp_audio,
@@ -235,6 +245,22 @@ def test_first_hello_respects_channel_registration_order(intake, platform):
     assert [item[0] for item in deliveries] == (
         expected if platform == "whatsapp" else [*expected, "question"]
     )
+
+
+def test_pasadia_replaces_elapsed_suba_audio_without_bypassing_registration(intake, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    incoming, deliveries, synthesis, _events, _owner = intake
+    monkeypatch.setattr(onboarding, "WELCOME_UNTIL", datetime.now(UTC) - timedelta(seconds=1))
+    monkeypatch.setattr(onboarding, "campaign_active", lambda: True)
+    incoming(text="Hola")
+    for _ in range(3):
+        onboarding.tick()
+    assert [item[0] for item in deliveries] == ["audio", "question"]
+    audio = synthesis[0]["arguments"]["text"]
+    assert all(text in audio for text in ("20 de diciembre", "Acacías", "$80.000", "$40.000"))
+    assert "Suba" not in audio
+    assert "pasadía en Acacías" in deliveries[1][1]["body"]["message"]
 
 
 def test_same_participant_in_a_new_thread_never_repeats_welcome(intake):
@@ -511,8 +537,8 @@ def test_missing_identity_is_requested_after_welcome_and_captured_without_replay
     assert state(owner)[0]["state"] == "waiting"
     assert [d[0] for d in deliveries] == ["audio", "question"]
     assert deliveries[1][1]["body"]["message"] == (
-        "Para registrarte, envíame tu nombre completo y número de celular. "
-        "Puedes escribir: Nombre completo: … Celular: …"
+        "Puedes registrarte aquí mismo para la feria de Suba. "
+        "Envíame tu nombre completo y tu número de celular por este chat, por favor."
     )
     assert len(synthesis) == 1
     event = copy.deepcopy(event)

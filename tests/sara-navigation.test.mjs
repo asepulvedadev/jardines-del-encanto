@@ -23,6 +23,8 @@ test("sales navigation follows Sara IA without removing other sections", () => {
       ["sara", "message"],
       ["pipeline", "board"],
       ["contacts", "people"],
+      ["customers", "task"],
+      ["contracts", "document"],
       ["tasks", "task"],
       ["voice", "microphone"],
       ["workflows", "connections"],
@@ -31,6 +33,7 @@ test("sales navigation follows Sara IA without removing other sections", () => {
       ["broadcasts", "message"],
     ],
   );
+  assert.match(workspace, /href="\/crm\/pasadia"/);
 });
 test("Skills management stays in customization settings without duplicating OAuth consumers", () => {
   const workspace = read("apps/web/components/crm/workspace.tsx"),

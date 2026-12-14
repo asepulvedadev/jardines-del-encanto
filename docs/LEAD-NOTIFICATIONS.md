@@ -12,7 +12,10 @@ replies and never give the public agent an outbound or administrator tool.
 - The daily closing report is due at **22:00 Colombia**, not midnight. It replaces
   the simultaneous hourly report to avoid two nearly identical messages.
 - Reports contain cumulative totals, today's counts, the previous hour's count,
-  and cumulative/today breakdowns for WhatsApp, Facebook and other/unconfirmed.
+  and cumulative/today breakdowns for WhatsApp, Facebook, TikTok and other/unconfirmed.
+  New TikTok chats today and during the last hour are separate activity counts
+  from the configured intake account, not additional leads. Previously queued
+  reports retain their original snapshot.
 - A generic social campaign is counted as Facebook only when a persisted verified
   Facebook intake ledger links it to that contact. Never infer origin from a phone.
 - New-lead notices contain only name, mobile and origin; reports use counts only.
@@ -41,7 +44,10 @@ Activation verifies the existing business account and exact developer identities
 pins credentials/recipient configuration, and never enables an unrelated channel.
 Template submissions have durable once-only reservations; an unknown result is
 not permission to submit again. Review can remain pending or be rejected by Meta.
-Fresh approved template content/language is checked before sending outside the
+The internal dispatcher validates the approved catalog (up to 500 entries,
+subject to the existing byte limit). It reuses successful reads for 60 seconds
+per account and credential revision; failed catalog reads trigger a 180-second
+cooldown. Exact approved template content/language is checked before sending outside the
 verified 24-hour incoming window. Messages wait when approval is unavailable.
 The sender's own outgoing messages do not extend that window.
 

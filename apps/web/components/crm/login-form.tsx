@@ -28,7 +28,7 @@ export function LoginForm() {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(errorMessage(body.detail));
-      router.replace("/crm");
+      router.replace(body.user?.role === "contracts_advisor" ? "/contratos" : "/crm");
       router.refresh();
     } catch (error) {
       setError(

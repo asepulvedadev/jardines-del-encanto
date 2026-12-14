@@ -168,7 +168,7 @@ def test_closed_window_waits_for_exact_approved_template(monkeypatch):
     monkeypatch.setattr(
         notices, "read_thread", lambda *a: {"id": "thread", "participantId": "573001111111"}
     )
-    monkeypatch.setattr(notices.workflow, "_templates", lambda *a: [])
+    monkeypatch.setattr(notices, "_fetch_catalog", lambda *a: [])
     row = {"account_id": "account", "recipient_phone": "+573001111111", "conversation_id": "thread"}
     event = {
         "kind": "lead",
@@ -187,7 +187,7 @@ def test_exact_approved_template_preserves_fixed_internal_recipient(monkeypatch)
         "status": "APPROVED",
         "components": [{"type": "BODY", "text": notices.LEAD_BODY}],
     }
-    monkeypatch.setattr(notices.workflow, "_templates", lambda *a: [template])
+    monkeypatch.setattr(notices, "_fetch_catalog", lambda *a: [template])
     row = {"account_id": "account", "recipient_phone": "+573001111111", "conversation_id": None}
     event = {
         "kind": "lead",
@@ -215,7 +215,7 @@ def test_template_rejects_extra_static_content(monkeypatch, extra_type):
             {"type": extra_type, "text": "Unauthorized content"},
         ],
     }
-    monkeypatch.setattr(notices.workflow, "_templates", lambda *a: [template])
+    monkeypatch.setattr(notices, "_fetch_catalog", lambda *a: [template])
     with pytest.raises(notices.HTTPException, match="notice_template_changed"):
         notices.prepare(
             {},
@@ -337,3 +337,46 @@ def test_report_copy_contains_all_time_today_and_channel_breakdown():
     assert "22:00" in body and "Cierre" in body and "20" in body
     assert "WhatsApp: 7" in body and "Facebook: 8" in body and "sin confirmar: 5" in body
     assert len(params) == 6
+
+
+def test_tiktok_chats_are_not_extra_leads():
+    data = {
+        "total": 2, "whatsapp": 0, "facebook": 0, "tiktok": 1, "other": 1, "today": 1,
+        "today_whatsapp": 0, "today_facebook": 0, "today_tiktok": 1, "today_other": 0,
+        "hour": 1, "tiktok_chats_today": 17, "tiktok_chats_hour": 6,
+    }
+    body, params = notices.content({"kind":"hourly","payload":data,"cutoff":datetime(2026,12,10,19,tzinfo=UTC)})
+    assert "TikTok: 1" in body and "Chats nuevos de TikTok hoy: 17" in body
+    assert "última hora: 6" in body and params[1] == "2" and len(params)==6
+
+
+def test_template_read_backoff(monkeypatch):
+    calls = []
+    clock = [0]
+    def lookup(*args):
+        calls.append(True)
+        if len(calls) == 1:
+            raise notices.HTTPException(502, "zernio_workflow_unavailable")
+        return ["approved"]
+    monkeypatch.setattr(notices, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(notices, "_fetch_catalog", lookup)
+    monkeypatch.setattr(notices, "_catalog", None)
+    for clock[0] in (0, 60, 120):
+        with pytest.raises(notices.HTTPException):
+            notices._notice_templates({}, "test")
+    assert len(calls) == 1
+    clock[0] = 181
+    assert notices._notice_templates({}, "test") == ["approved"]
+    assert notices._notice_templates({}, "test") == ["approved"]
+    assert len(calls) == 2
+
+
+@pytest.fixture(autouse=True)
+def reset_notice_catalog(monkeypatch):
+    monkeypatch.setattr(notices, "_catalog", None)
+
+
+def test_catalog_accepts_106_approved_templates(monkeypatch):
+    entries = [{"name": str(i)} for i in range(106)]
+    monkeypatch.setattr(notices.workflow, "_request", lambda *a, **kw: {"success": True, "templates": entries})
+    assert notices._notice_templates({}, "account") == entries

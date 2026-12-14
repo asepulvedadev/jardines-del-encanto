@@ -11,6 +11,18 @@ from . import media, workflow
 def execute(frame):
     from . import audio_media
 
+    if frame.get("operation") == "followup_advisor" and set(frame) == {"operation", "id"}:
+        from . import followup_audio
+
+        return followup_audio.dispatch(frame["id"], None, advisor=True)
+    if frame.get("operation") == "followup_submit" and set(frame) == {
+        "operation",
+        "id",
+        "data_base64",
+    }:
+        from . import followup_audio
+
+        return followup_audio.dispatch(frame["id"], frame["data_base64"])
     if frame.get("operation", "").startswith("welcome_") and set(frame) == {"operation", "id"}:
         from . import onboarding_transport
 
@@ -22,7 +34,11 @@ def execute(frame):
         with connect() as db:
             return workflow.prepare_literal_reply(db, source, audio_media.CAPTION)
     if frame.get("operation") == "submit_audio" and set(frame) == {
-        "operation", "plan", "credentials", "data_base64", "request_id"
+        "operation",
+        "plan",
+        "credentials",
+        "data_base64",
+        "request_id",
     }:
         data = base64.b64decode(frame["data_base64"], validate=True)
         return audio_media.transmit(frame["plan"], data, frame["credentials"], frame["request_id"])

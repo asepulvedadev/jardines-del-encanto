@@ -1,4 +1,5 @@
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,11 +9,13 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .advisor_contracts.routes import router as advisor_contracts_router
 from .analytics.routes import router as analytics_router
 from .broadcasts.routes import router as broadcasts_router
 from .campaigns.routes import router as campaigns_router
 from .control.routes import router as control_router
 from .crm.landing import router as landing_router
+from .crm.pasadia import router as pasadia_router
 from .crm.routes import router as crm_router
 from .hermes.routes import internal_router
 from .hermes.routes import router as hermes_router
@@ -21,6 +24,7 @@ from .images import worker as images_worker
 from .images.routes import router as images_router
 from .inbox.routes import router as inbox_router
 from .retell.routes import router as retell_router
+from .sales.routes import router as sales_router
 from .sara import simulations
 from .sara.profile_routes import router as sara_profile_router
 from .sara.routes import router as sara_router
@@ -66,6 +70,9 @@ app = FastAPI(
 
 
 app.include_router(crm_router)
+app.include_router(sales_router)
+app.include_router(advisor_contracts_router)
+app.include_router(pasadia_router)
 app.include_router(analytics_router)
 app.include_router(broadcasts_router)
 app.include_router(campaigns_router)
@@ -88,6 +95,55 @@ app.include_router(whatsapp_agent.router)
 
 @app.middleware("http")
 async def private_response_headers(request: Request, call_next):
+    advisor_route = request.url.path.startswith("/crm/advisor-contracts")
+    if advisor_route:
+        allowed_query = (
+            request.method == "GET"
+            and request.url.path == "/crm/advisor-contracts/customers"
+            and set(request.query_params).issubset({"q", "offset", "limit", "status"})
+            and all(len(request.query_params.getlist(key)) == 1 for key in request.query_params)
+        )
+        if request.url.query and not allowed_query:
+            return JSONResponse(
+                {"detail": "invalid_input"},
+                status_code=422,
+                headers={"Cache-Control": "no-store, private"},
+            )
+        if request.method in ("POST", "PATCH", "DELETE"):
+            maximum = (
+                6 * 1024 * 1024
+                if request.url.path.endswith("/documents/extract")
+                else 3 * 1024 * 1024
+                if request.url.path == "/crm/advisor-contracts/contracts"
+                else 16384
+                if request.method == "PATCH"
+                else 65536
+            )
+            chunks, size = [], 0
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > maximum:
+                    return JSONResponse(
+                        {"detail": "request_too_large"},
+                        status_code=413,
+                        headers={"Cache-Control": "no-store, private"},
+                    )
+                chunks.append(chunk)
+            request._body = b"".join(chunks)
+    customer_write = request.method == "PATCH" and request.url.path.startswith("/crm/customers/")
+    private_sales = request.url.path in ("/crm/contracts", "/crm/contracts/options", "/crm/contracts/preview") or request.url.path == "/crm/documents/extract" or request.url.path.startswith("/crm/sales/") or (
+        request.url.path.startswith("/crm/contacts/") and request.url.path.endswith("/sales")
+    ) or customer_write or bool(
+        re.fullmatch(
+            r"/crm/contacts/[^/]+/(?:contract-options|contracts(?:/preview)?)", request.url.path
+        )
+    )
+    if (private_sales or request.url.path == "/crm/customers/summary") and request.url.query:
+        return JSONResponse(
+            {"detail": "invalid_input"},
+            status_code=422,
+            headers={"Cache-Control": "no-store, private"},
+        )
     if (
         request.url.path.startswith(("/crm/campaigns", "/crm/inbox", "/crm/broadcasts"))
         and request.url.query
@@ -119,7 +175,7 @@ async def private_response_headers(request: Request, call_next):
             "/crm/retell/",
         )
     )
-    if private_control and request.method in ("POST", "PATCH", "DELETE"):
+    if (private_control or private_sales) and request.method in ("POST", "PATCH", "DELETE"):
         # Bound bytes before JSON/Pydantic parsing, including chunked requests.
         large = (
             request.url.path.startswith("/internal/hermes/")
@@ -130,7 +186,17 @@ async def private_response_headers(request: Request, call_next):
             )
         )
         maximum = (
-            1024 * 1024
+            16384
+            if customer_write
+            else 6 * 1024 * 1024
+            if request.url.path == "/crm/documents/extract"
+            else 3 * 1024 * 1024
+            if private_sales and (request.url.path == "/crm/contracts" or request.url.path.endswith("/payments/with-receipt"))
+            else 7 * 1024 * 1024
+            if private_sales and request.url.path.endswith("/documents")
+            else 65536
+            if private_sales
+            else 1024 * 1024
             if request.url.path in ("/crm/broadcasts", "/crm/broadcasts/preview")
             else 768 * 1024
             if request.url.path in ("/crm/sara/attachments", "/crm/voice/attachments")
@@ -152,6 +218,10 @@ async def private_response_headers(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith(("/crm/", "/public/", "/internal/hermes/")):
         response.headers["Cache-Control"] = "no-store, private"
+    if advisor_route:
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 

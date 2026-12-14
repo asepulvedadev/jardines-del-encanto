@@ -11,11 +11,11 @@ const groups: { key: LeadOrigin; description: string }[] = [
   { key: "campaign", description: "Origen registrado como campaña de redes." },
   {
     key: "template",
-    description: "Clientes que respondieron a un envío de WhatsApp verificado.",
+    description: "Leads que respondieron a un envío de WhatsApp verificado.",
   },
   {
     key: "imported",
-    description: "Clientes importados, aún sin respuesta verificada a templates.",
+    description: "Leads importados, aún sin respuesta verificada a templates.",
   },
   { key: "other", description: "WhatsApp, página web, presenciales y referidos." },
 ];
@@ -55,11 +55,11 @@ export function LeadOrigins({
     <section className="crm-origin-section" aria-labelledby="crm-origin-title">
       <header className="crm-origin-heading">
         <div>
-          <h2 id="crm-origin-title">De dónde vienen tus clientes</h2>
-          <p>Cada cliente aparece en un solo grupo.</p>
+          <h2 id="crm-origin-title">De dónde vienen tus leads</h2>
+          <p>Cada lead aparece en un solo grupo.</p>
         </div>
         <span>
-          <strong>{number.format(total)}</strong> clientes únicos
+          <strong>{number.format(total)}</strong> leads únicos
         </span>
       </header>
       {!ready ? (
@@ -67,7 +67,7 @@ export function LeadOrigins({
           Desglose no disponible. Actualiza el dashboard para consultar la clasificación.
         </p>
       ) : <>
-        {total === 0 && <p>Aún no hay clientes registrados.</p>}
+        {total === 0 && <p>Aún no hay leads registrados.</p>}
         <div className="crm-origin-bar" aria-hidden="true">
           {groups.map(({ key }) => (
             <span
@@ -83,7 +83,7 @@ export function LeadOrigins({
               <button
                 disabled={pending}
                 onClick={() => onSelect(key)}
-                aria-label={`${leadOriginLabels[key]}: ${number.format(origins[key])} clientes. Ver clientes.`}
+                aria-label={`${leadOriginLabels[key]}: ${number.format(origins[key])} leads. Ver leads.`}
               >
                 <span className="crm-origin-label">
                   <i className={`origin-${key}`} aria-hidden="true" />
@@ -95,7 +95,7 @@ export function LeadOrigins({
                 </span>
                 <span className="crm-origin-description">{description}</span>
                 <span className="crm-origin-action" aria-hidden="true">
-                  Ver clientes <span>↗</span>
+                  Ver leads <span>↗</span>
                 </span>
               </button>
             </li>
@@ -116,8 +116,8 @@ export function LeadOrigins({
         <details className="crm-origin-help">
           <summary>Cómo se clasifican</summary>
           <p><strong>Campañas y redes:</strong> usa el origen registrado en el CRM. No confirma atribución a un anuncio pagado.</p>
-          <p><strong>Templates:</strong> requiere evidencia del envío y una respuesta posterior del mismo cliente. No incluye destinatarios que no respondieron.</p>
-          <p>La respuesta verificada a un template tiene prioridad sobre los demás grupos. La base importada se cuenta aparte de campañas y redes. Se conserva el origen original en la ficha del cliente.</p>
+          <p><strong>Templates:</strong> requiere evidencia del envío y una respuesta posterior del mismo lead. No incluye destinatarios que no respondieron.</p>
+          <p>La respuesta verificada a un template tiene prioridad sobre los demás grupos. La base importada se cuenta aparte de campañas y redes. Se conserva el origen original en la ficha del lead.</p>
         </details>
       </>}
     </section>

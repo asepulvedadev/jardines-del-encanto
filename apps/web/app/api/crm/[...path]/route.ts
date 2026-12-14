@@ -3,6 +3,38 @@ import type { NextRequest } from "next/server";
 const workflowId =
   "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const rules: [RegExp, string[]][] = [
+  [/^advisor-contracts\/session$/, ["GET"]],
+  [/^advisor-contracts\/logout$/, ["POST"]],
+  [/^advisor-contracts\/contracts\/options$/, ["GET"]],
+  [/^advisor-contracts\/contracts(?:\/preview)?$/, ["POST"]],
+  [/^advisor-contracts\/documents\/extract$/, ["POST"]],
+  [/^advisor-contracts\/customers$/, ["GET", "POST"]],
+  [/^advisor-contracts\/receipts$/, ["GET", "POST"]],
+  [new RegExp(`^advisor-contracts/receipts/${workflowId}(?:/pdf)?$`), ["GET"]],
+  [new RegExp(`^advisor-contracts/customers/${workflowId}$`), ["GET", "PATCH"]],
+  [new RegExp(`^advisor-contracts/customers/${workflowId}/cancel$`), ["POST"]],
+  [new RegExp(`^advisor-contracts/sales/${workflowId}/contract(?:/preview)?$`), ["POST"]],
+  [new RegExp(`^advisor-contracts/sales/${workflowId}/cancel$`), ["POST"]],
+  [new RegExp(`^advisor-contracts/sales/${workflowId}$`), ["DELETE"]],
+  [new RegExp(`^advisor-contracts/sales/${workflowId}/documents/${workflowId}/content$`), ["GET"]],
+  [/^contracts\/options$/, ["GET"]],
+  [/^contracts\/summary$/, ["GET"]],
+  [/^contracts(?:\/preview)?$/, ["POST"]],
+  [/^documents\/extract$/, ["POST"]],
+  [new RegExp(`^sales/${workflowId}/payments/with-receipt$`), ["POST"]],
+  [new RegExp(`^contacts/${workflowId}/contract-options$`), ["GET"]],
+  [new RegExp(`^contacts/${workflowId}/contracts(?:/preview)?$`), ["POST"]],
+  [/^customers(?:\/(candidates|summary))?$/, ["GET"]],
+  [new RegExp(`^customers/${workflowId}$`), ["PATCH"]],
+  [new RegExp(`^customers/${workflowId}/context$`), ["GET"]],
+  [new RegExp(`^contacts/${workflowId}/sales$`), ["GET", "POST"]],
+  [new RegExp(`^sales/${workflowId}$`), ["PATCH", "DELETE"]],
+  [new RegExp(`^sales/${workflowId}/(payments|documents|complete-terms)$`), ["POST"]],
+  [
+    new RegExp(`^sales/${workflowId}/documents/${workflowId}/content$`),
+    ["GET"],
+  ],
+  [/^pasadia$/, ["GET", "POST"]],
   [/^broadcasts$/, ["GET", "POST"]],
   [/^broadcasts\/catalog$/, ["GET"]],
   [/^broadcasts\/(preview|templates|filter)$/, ["POST"]],
@@ -152,6 +184,33 @@ async function proxy(
     return fail(404, "not_found");
   }
   let query = "";
+  const advisor = endpoint.startsWith("advisor-contracts/");
+  const advisorCustomers = request.method === "GET" && endpoint === "advisor-contracts/customers";
+  if (advisor && !advisorCustomers && new URL(request.url).searchParams.size)
+    return fail(422, "invalid_input");
+  const customerProfile = new RegExp(`^(?:advisor-contracts/)?customers/${workflowId}$`).test(endpoint);
+  if ((customerProfile || endpoint === "customers/summary") && new URL(request.url).searchParams.size)
+    return fail(422, "invalid_input");
+  if (/^customers\/[^/]+\/context$/.test(endpoint) && new URL(request.url).searchParams.size)
+    return fail(422, "invalid_input");
+  if (endpoint === "customers" || endpoint === "customers/candidates" || advisorCustomers) {
+    const params = new URL(request.url).searchParams;
+    if ([...params.keys()].some((key) => !(advisorCustomers ? ["q", "offset", "limit", "status"] : ["q", "offset", "limit"]).includes(key)) ||
+        [...params.keys()].some((key) => params.getAll(key).length > 1) ||
+        (advisorCustomers && params.has("status") && !["active", "cancelled", "all"].includes(params.get("status")!)) ||
+        (params.get("q") || "").length > 100 ||
+        (endpoint.endsWith("candidates") && (params.get("q") || "").trim().length < 2) ||
+        (params.has("offset") && !/^(0|[1-9]\d{0,5}|1000000)$/.test(params.get("offset")!)) ||
+        (params.has("limit") && !/^([1-9]|[1-9]\d|100)$/.test(params.get("limit")!)))
+      return fail(422, "invalid_input");
+    query = params.size ? `?${params.toString()}` : "";
+  }
+  const sales =
+    advisor || endpoint === "contracts" || endpoint.startsWith("contracts/") || endpoint === "documents/extract" || endpoint.startsWith("sales/") || /^contacts\/[^/]+\/(?:contract-options|contracts(?:\/preview)?)$/.test(endpoint) || /^contacts\/[^/]+\/sales$/.test(endpoint) || customerProfile || endpoint === "customers/summary";
+  const salesUpload =
+    sales && endpoint.endsWith("/documents") && request.method === "POST";
+  if (sales && !advisorCustomers && new URL(request.url).searchParams.size)
+    return fail(422, "invalid_input");
   const analytics = endpoint === "analytics/summary";
   if (analytics) {
     const params = new URL(request.url).searchParams;
@@ -230,13 +289,26 @@ async function proxy(
         /^workflows\/definitions(?:\/[^/]+(?:\/prepare)?)?$/.test(endpoint)) ||
       (request.method === "PATCH" &&
         /^control\/items\/[0-9a-f-]{36}$/.test(endpoint));
-    const bodyLimit = ["broadcasts", "broadcasts/preview"].includes(endpoint)
-      ? 1024 * 1024
-      : ["sara/attachments", "voice/attachments"].includes(endpoint)
-        ? 768 * 1024
-        : definitionWrite || inbox
-          ? 65536
-          : 16384;
+    const bodyLimit = customerProfile
+      ? 16384
+      : endpoint === "documents/extract" || endpoint === "advisor-contracts/documents/extract"
+        ? 6 * 1024 * 1024
+        : endpoint === "contracts" || endpoint === "advisor-contracts/contracts"
+          ? 9 * 1024 * 1024
+        : endpoint.endsWith("/payments/with-receipt")
+          ? 3 * 1024 * 1024
+      : salesUpload
+      ? 7 * 1024 * 1024
+      : ["broadcasts", "broadcasts/preview"].includes(endpoint)
+        ? 1024 * 1024
+        : ["sara/attachments", "voice/attachments"].includes(endpoint)
+          ? 768 * 1024
+          : definitionWrite ||
+              inbox ||
+              (sales &&
+                (endpoint.endsWith("/sales") || endpoint.endsWith("/complete-terms") || request.method === "PATCH"))
+            ? 65536
+            : 16384;
     if (!request.headers.get("content-type")?.startsWith("application/json"))
       return fail(415, "invalid_content_type");
     const reader = request.body?.getReader();
@@ -270,32 +342,34 @@ async function proxy(
     request.cookies.get("__Host-jardines_session") ??
     request.cookies.get("jardines_session");
   if (session) headers.set("cookie", `${session.name}=${session.value}`);
-  const timeout = broadcasts
-    ? 95000
-    : analytics
-      ? 20000
-      : /^campaigns\/.*\/(?:reviews(?:\/.*\/refresh)?|review-preview)$/.test(
-            endpoint,
-          ) ||
-          endpoint.startsWith("voice/") ||
-          endpoint.startsWith("retell/") ||
-          workflows ||
-          inbox ||
-          /^hermes\/proposals\/[0-9a-f-]{36}\/approve$/.test(endpoint)
-        ? 95000
-        : /^sara\/conversations\/[0-9a-f-]{36}\/messages$/.test(endpoint) &&
-            mutation
+  const timeout = (endpoint === "documents/extract" || endpoint === "advisor-contracts/documents/extract") ? 45000 : salesUpload
+    ? 35000
+    : broadcasts
+      ? 95000
+      : analytics
+        ? 20000
+        : /^campaigns\/.*\/(?:reviews(?:\/.*\/refresh)?|review-preview)$/.test(
+              endpoint,
+            ) ||
+            endpoint.startsWith("voice/") ||
+            endpoint.startsWith("retell/") ||
+            workflows ||
+            inbox ||
+            /^hermes\/proposals\/[0-9a-f-]{36}\/approve$/.test(endpoint)
           ? 95000
-          : ["sara/attachments", "voice/attachments"].includes(endpoint)
-            ? 35000
-            : endpoint === "hermes/chat"
-              ? 90000
-              : endpoint.startsWith("hermes/") ||
-                  /^control\/items\/[0-9a-f-]{36}\/run$/.test(endpoint)
-                ? 30000
-                : endpoint.startsWith("social/mcp/")
-                  ? 20000
-                  : 8000;
+          : /^sara\/conversations\/[0-9a-f-]{36}\/messages$/.test(endpoint) &&
+              mutation
+            ? 95000
+            : ["sara/attachments", "voice/attachments"].includes(endpoint)
+              ? 35000
+              : endpoint === "hermes/chat"
+                ? 90000
+                : endpoint.startsWith("hermes/") ||
+                    /^control\/items\/[0-9a-f-]{36}\/run$/.test(endpoint)
+                  ? 30000
+                  : endpoint.startsWith("social/mcp/")
+                    ? 20000
+                    : 8000;
   try {
     const upstream = await fetch(`${base}/crm/${endpoint}${query}`, {
       method: request.method,
@@ -313,6 +387,59 @@ async function proxy(
       resultHeaders.append("Set-Cookie", cookie);
     const retry = upstream.headers.get("retry-after");
     if (retry) resultHeaders.set("Retry-After", retry);
+    if (sales) {
+      const receiptPdf =
+        advisor && endpoint.startsWith("advisor-contracts/receipts/") && endpoint.endsWith("/pdf");
+      const download = (receiptPdf || endpoint.endsWith("/content")) && upstream.ok;
+      const type = upstream.headers
+        .get("content-type")
+        ?.split(";")[0]
+        .toLowerCase();
+      if (
+        download
+          ? receiptPdf
+            ? type !== "application/pdf"
+            : !["application/pdf", "image/png", "image/jpeg"].includes(type ?? "")
+          : type !== "application/json"
+      )
+        return fail(502, "invalid_upstream_response");
+      const bytes = await boundedResult(
+        upstream,
+        (download ? 5 : 2) * 1024 * 1024,
+      );
+      if (!bytes) return fail(502, "upstream_response_too_large");
+      resultHeaders.set("X-Content-Type-Options", "nosniff");
+      resultHeaders.set("Referrer-Policy", "no-referrer");
+      if (download) {
+        const signatures: Record<string, number[]> = {
+          "application/pdf": [37, 80, 68, 70, 45],
+          "image/png": [137, 80, 78, 71, 13, 10, 26, 10],
+          "image/jpeg": [255, 216, 255],
+        };
+        const disposition =
+          upstream.headers.get("content-disposition") ?? "attachment";
+        if (
+          !signatures[type!].every((value, index) => bytes[index] === value) ||
+          disposition.length > 1536 ||
+          !/^attachment(?:;|$)/i.test(disposition) ||
+          /[\r\n]/.test(disposition)
+        )
+          return fail(502, "invalid_upstream_response");
+        resultHeaders.set("Content-Type", type!);
+        resultHeaders.set("Content-Disposition", disposition);
+        resultHeaders.set("Content-Security-Policy", "sandbox");
+      } else {
+        try {
+          JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+          return fail(502, "invalid_upstream_response");
+        }
+      }
+      return new Response(bytes as BodyInit, {
+        status: upstream.status,
+        headers: resultHeaders,
+      });
+    }
     if (broadcasts) {
       const bytes = await boundedResult(upstream, 2 * 1024 * 1024);
       if (

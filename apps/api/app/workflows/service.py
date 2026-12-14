@@ -111,7 +111,7 @@ def contact(db, contact_id):
     ).fetchone()
     if not row:
         raise HTTPException(404, "contact_not_found")
-    return jsonable_encoder(row)
+    return jsonable_encoder({**row, "phone": row["phone"] or ""})
 
 
 def render(value, recipient):
@@ -121,7 +121,7 @@ def render(value, recipient):
         return [render(child, recipient) for child in value]
     if isinstance(value, str):
         return value.replace("{{nombre}}", recipient["name"]).replace(
-            "{{celular}}", recipient["phone"]
+            "{{celular}}", recipient["phone"] or ""
         )
     return value
 
@@ -129,6 +129,8 @@ def render(value, recipient):
 def retell_args(node, recipient):
     from ..retell.models import Execute
 
+    if not recipient.get("phone"):
+        raise HTTPException(422, "workflow_recipient_phone_required")
     return Execute(
         endpoint="createPhoneCall",
         arguments={
@@ -351,7 +353,7 @@ def review(db, row):
         for person in frozen["audience"]:
             summary = frozen["plans"][person["id"]][n["id"]]["summary"]
             descriptions.append(
-                person["name"] + " · " + person["phone"] + "\n" + summary_text(summary)
+                person["name"] + " · " + (person["phone"] or "Sin celular confirmado") + "\n" + summary_text(summary)
             )
         steps.append(
             {

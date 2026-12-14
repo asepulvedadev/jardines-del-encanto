@@ -1,0 +1,154 @@
+.crm-document-assist {
+  padding: 20px;
+  margin: 16px 0;
+  border: 1px solid #d9e1d5;
+  border-radius: 12px;
+  background: #f6f7f1;
+  min-width: 0;
+  color: #062619;
+}
+.crm-document-assist-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: start;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.crm-document-assist h4 {
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 0 0 4px;
+}
+.crm-document-local {
+  color: #526056;
+  font-size: 12px;
+}
+.crm-document-upload {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px dashed #7b897e;
+  background: #fff;
+  padding: 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  min-height: 72px;
+  overflow: hidden;
+}
+.crm-document-upload:focus-within {
+  outline: 2px solid #507010;
+  outline-offset: 3px;
+}
+.crm-document-upload svg {
+  flex-shrink: 0;
+}
+.crm-document-upload span {
+  font-size: 15px;
+  font-weight: 600;
+}
+.crm-document-upload small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #526056;
+}
+.crm-document-upload input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.crm-document-link {
+  color: #062619;
+  font: inherit;
+  font-size: 14px;
+  background: transparent;
+  border: 0;
+  padding: 8px 0;
+  text-decoration: underline;
+  cursor: pointer;
+  min-height: 44px;
+}
+.crm-document-filenames {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: #526056;
+}
+.crm-document-privacy {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #526056;
+  margin: 12px 0 0;
+}
+.crm-document-review-title {
+  margin: 16px 0 8px;
+  font-weight: 600;
+}
+.crm-document-suggestions {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.crm-document-suggestions li {
+  border-top: 1px solid #d9e1d5;
+}
+.crm-document-suggestions label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.crm-document-suggestions input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  accent-color: #062619;
+}
+.crm-document-suggestions small {
+  display: block;
+  font-size: 12px;
+  color: #526056;
+  margin-bottom: 2px;
+}
+.crm-document-suggestions strong {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.crm-payment-evidence {
+  font-size: 12px;
+  color: #526056;
+  margin: 8px 0;
+}
+.crm-payment-evidence a {
+  color: #062619;
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .crm-document-assist {
+    padding: 14px;
+  }
+  .crm-document-upload {
+    padding: 12px;
+    gap: 10px;
+  }
+}
+
+.crm-document-camera {
+  margin-top: 10px;
+  min-height: 60px;
+  border-style: solid;
+}
+.crm-document-upload:has(input:disabled) {
+  opacity: 0.65;
+  cursor: wait;
+}
+.crm-document-upload input:disabled {
+  cursor: wait;
+}

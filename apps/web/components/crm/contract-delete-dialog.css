@@ -1,0 +1,13 @@
+.crm-contract-delete { width:min(34rem,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; padding:1.5rem; border:1px solid #7b897e; border-radius:1rem; color:#062619; background:#fff; }
+.crm-contract-delete::backdrop { background:rgb(6 38 25 / 45%); }
+.crm-contract-delete form { display:grid; gap:1rem; }
+.crm-contract-delete h2,.crm-contract-delete p { margin:0; }
+.crm-contract-delete h2 { font-size:1.5rem; }
+.crm-contract-delete p { line-height:1.6; }
+.crm-contract-delete-warning { padding:1rem; border:1px solid #a62b35; border-radius:.5rem; color:#a62b35; background:#fdebed; }
+.crm-contract-delete label { display:grid; gap:.5rem; font-weight:600; }
+.crm-contract-delete input { width:100%; min-height:2.75rem; padding:.75rem; font:inherit; font-size:1rem; border:1px solid #7b897e; border-radius:.5rem; }
+.crm-contract-delete-actions { display:flex; flex-wrap:wrap; gap:.75rem; justify-content:flex-end; }
+.crm-contract-delete-confirm { background:#a62b35; color:#fff; }
+.crm-contract-delete :focus-visible { outline:2px solid #507010; outline-offset:3px; }
+.crm-contract-delete button:disabled { opacity:.55; cursor:not-allowed; }

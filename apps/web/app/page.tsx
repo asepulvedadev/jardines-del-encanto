@@ -12,12 +12,8 @@ import { PhotoGallery } from "../components/landing-interactions";
 import { LandingMotion, LaunchBanner } from "../components/landing-experience";
 import { HeroExperience } from "../components/hero-experience";
 import { MasterplanExplorer } from "../components/masterplan-explorer";
-import {
-  EventContactLink,
-  SoachaEvent,
-  SoachaEventQuestions,
-  soachaEvent,
-} from "../components/soacha-event";
+import { PasadiaEvent } from "../components/pasadia-event";
+import { pasadia } from "../lib/pasadia";
 import {
   LeadCaptureButton,
   LeadCaptureProvider,
@@ -30,7 +26,9 @@ import {
 } from "../lib/project";
 import "./landing.css";
 import "./buyer-guide.css";
-import "./soacha-event.css";
+import "./pasadia-event.css";
+
+export const revalidate = 300;
 
 export const metadata = publicMetadata(homeTitle, homeDescription, "/");
 
@@ -60,6 +58,7 @@ function ContactLink({
 }
 
 export default function Home() {
+  const showPasadia = Date.now() < Date.parse(pasadia.closesAt);
   return (
     <div id="jardines-landing" className={`landing ${landingFont.variable}`}>
       <LandingAnalytics />
@@ -74,7 +73,7 @@ export default function Home() {
         <a href="#contenido" className="skip-link">
           Saltar al contenido
         </a>
-        <LaunchBanner />
+        <LaunchBanner showPasadia={showPasadia} />
         <header className="site-header landing-brand-header">
           <div className="container header-inner">
             <a
@@ -133,13 +132,14 @@ export default function Home() {
               <p className="hero-contact-note">
                 Habla con un asesor. Sin pagos ni reservas automáticas.
               </p>
-              <a className="hero-event-link" href="#encuentro-soacha">
-                Bogotá y Soacha: la cita es el domingo {soachaEvent.day}{" "}
-                <span aria-hidden="true">↗</span>
-              </a>
+              {showPasadia && (
+                <a className="hero-event-link" href="#pasadia-acacias">
+                  Pasadía en Acacías · 20 de diciembre <span aria-hidden="true">↗</span>
+                </a>
+              )}
             </div>
           </section>
-          <SoachaEvent />
+          {showPasadia && <PasadiaEvent />}
           <section
             className="facts-section"
             aria-label="Información principal de los lotes"
@@ -319,26 +319,6 @@ export default function Home() {
             </div>
           </section>
           <section
-            id="invitacion-bogota-soacha"
-            className="event-buyer-reminder"
-            aria-labelledby="event-buyer-title"
-          >
-            <div className="container event-buyer-inner">
-              <p className="eyebrow">UNA INVITACIÓN PARA BOGOTÁ Y SOACHA</p>
-              <h2 id="event-buyer-title">
-                Bogotá y Soacha, nos vemos este domingo.
-              </h2>
-              <p className="event-buyer-details">
-                <time dateTime={soachaEvent.date}>{soachaEvent.dateLabel}.</time>
-                {" "}Nos vemos en la <strong>{soachaEvent.venue}</strong> para
-                conversar sobre el proyecto en Acacías y resolver tus dudas.
-              </p>
-              <EventContactLink className="button button-primary">
-                Consultar el evento por WhatsApp
-              </EventContactLink>
-            </div>
-          </section>
-          <section
             id="preguntas"
             className="section container faq-section"
             aria-labelledby="faq-title"
@@ -359,7 +339,6 @@ export default function Home() {
               </ContactLink>
             </div>
             <div className="faq-list">
-              <SoachaEventQuestions />
               {questions.map((item) => (
                 <details key={item.question}>
                   <summary>
@@ -388,13 +367,6 @@ export default function Home() {
                 Hablemos de tu lote, la financiación y tu próxima visita a
                 Jardines del Encanto.
               </p>
-              <div className="event-contact-reminder">
-                <p>
-                  <strong>Bogotá y Soacha: están invitados.</strong>
-                  {soachaEvent.dateLabel} · {soachaEvent.venue}
-                </p>
-                <EventContactLink />
-              </div>
               <LeadCaptureButton className="button button-outline contact-main-action event-secondary-action" />
               <a className="contact-phone" href={`tel:+${project.whatsapp}`}>
                 {project.phone}

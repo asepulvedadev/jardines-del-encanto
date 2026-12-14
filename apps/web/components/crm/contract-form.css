@@ -1,0 +1,229 @@
+.crm-contract-dialog {
+  width: min(1160px, calc(100vw - 32px));
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--crm-border, #d9e1d5);
+  border-radius: 16px;
+  color: #062619;
+  background: #fff;
+  overflow: auto;
+  font-family: inherit;
+}
+.crm-contract-dialog::backdrop {
+  background: rgb(6 38 25/0.4);
+}
+.crm-contract-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  padding: 24px 28px;
+  border-bottom: 1px solid #d9e1d5;
+}
+.crm-contract-header h2 {
+  font-size: 28px;
+  line-height: 1.2;
+  margin: 4px 0;
+}
+.crm-contract-header p {
+  margin: 0;
+}
+.crm-contract-steps {
+  display: flex;
+  gap: 8px;
+  padding: 16px 28px;
+  border-bottom: 1px solid #d9e1d5;
+  flex-wrap: wrap;
+}
+.crm-contract-steps button {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 14px;
+  color: #526056;
+  font: inherit;
+}
+.crm-contract-steps button[aria-current="step"] {
+  background: #eef3e8;
+  color: #062619;
+  font-weight: 700;
+}
+.crm-contract-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 32px;
+  padding: 28px;
+}
+.crm-contract-inputs {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  display: grid;
+  gap: 24px;
+  margin: 0;
+}
+.crm-contract-dialog h3 {
+  font-size: 18px;
+  margin: 0 0 16px;
+}
+.crm-contract-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.crm-contract-fields label {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.crm-contract-fields input,
+.crm-contract-fields select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid #7b897e;
+  border-radius: 8px;
+  background: #fff;
+  color: #062619;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+}
+.crm-contract-dialog :is(input, select, button, a, summary):focus-visible {
+  outline: 2px solid #507010;
+  outline-offset: 3px;
+}
+.crm-contract-check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.crm-contract-check input {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  accent-color: #062619;
+}
+.crm-contract-summary {
+  border-left: 1px solid #d9e1d5;
+  padding-left: 24px;
+  min-width: 0;
+}
+.crm-contract-price {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+.crm-contract-summary dl {
+  margin: 24px 0;
+}
+.crm-contract-summary dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #d9e1d5;
+  font-size: 14px;
+}
+.crm-contract-summary dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.crm-contract-summary .crm-button {
+  width: 100%;
+  margin-top: 16px;
+}
+.crm-contract-calendar {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.crm-contract-calendar li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 13px;
+}
+.crm-contract-preview {
+  padding: 24px 28px;
+  display: grid;
+  gap: 16px;
+}
+.crm-contract-preview iframe {
+  width: 100%;
+  height: 62dvh;
+  border: 1px solid #d9e1d5;
+  border-radius: 8px;
+}
+.crm-contract-preview > a {
+  justify-self: start;
+}
+.crm-contract-dialog > .crm-sales-error {
+  margin: 24px;
+}
+.crm-contract-dialog > p[role="status"] {
+  padding: 24px;
+}
+.crm-contract-dialog details summary {
+  cursor: pointer;
+  min-height: 30px;
+  line-height: 1.6;
+}
+.crm-contract-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+@media (max-width: 800px) {
+  .crm-contract-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 20px;
+  }
+  .crm-contract-summary {
+    border-left: 0;
+    border-top: 1px solid #d9e1d5;
+    padding: 20px 0 0;
+  }
+  .crm-contract-header,
+  .crm-contract-preview {
+    padding: 20px;
+  }
+  .crm-contract-steps {
+    padding: 12px 20px;
+  }
+  .crm-contract-header h2 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 480px) {
+  .crm-contract-dialog {
+    width: calc(100vw - 16px);
+    max-height: 96dvh;
+  }
+  .crm-contract-fields {
+    grid-template-columns: 1fr;
+  }
+  .crm-contract-header {
+    gap: 12px;
+  }
+  .crm-contract-steps button {
+    padding: 8px;
+  }
+  .crm-contract-preview iframe {
+    height: 50dvh;
+  }
+}

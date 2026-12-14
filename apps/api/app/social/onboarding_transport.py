@@ -159,9 +159,14 @@ def _verified_source(db, row, cfg, credentials):
             raise ValueError("welcome_suppressed")
         if message.get("id") == row["source"]["message_id"]:
             matched = message
+    registration_button = (
+        row["platform"] == "whatsapp" and not recovering
+        and row["source"]["text"] == "[Unsupported message]"
+        and matched is not None and matched.get("message") == onboarding.REGISTRATION_BUTTON
+    )
     if (
         not matched
-        or matched.get("message") != row["source"]["text"]
+        or (matched.get("message") != row["source"]["text"] and not registration_button)
         or not datetime.now(UTC) - timedelta(hours=48 if row["platform"] == "tiktok" else 24)
         < workflow._time(matched.get("createdAt"))
         <= datetime.now(UTC)
@@ -171,6 +176,7 @@ def _verified_source(db, row, cfg, credentials):
         cfg,
         credentials,
         {
+            "registration_request": registration_button,
             "name": matched.get("senderName"),
             "phoneNumber": matched.get("senderPhoneNumber")
             if row["platform"] == "whatsapp"
@@ -192,7 +198,7 @@ def receipt(result, conversation_id):
     return {"status": "accepted", "message_id": workflow._identifier(body.get("messageId"))}
 
 
-def transmit_audio(row, credentials):
+def transmit_audio(row, credentials, *, request_id=None):
     data = bytes(row["audio"] or b"")
     audio_media.validate(data)
     boundary = "jardines-welcome-" + str(row["id"])
@@ -224,7 +230,7 @@ def transmit_audio(row, credentials):
                 "Authorization": "Bearer " + credentials["api_key"],
                 "Content-Type": "multipart/form-data; boundary=" + boundary,
                 "Accept": "application/json",
-                "Idempotency-Key": "sara-welcome-" + str(row["id"]) + "-audio",
+                "Idempotency-Key": request_id or "sara-welcome-" + str(row["id"]) + "-audio",
             },
         )
         response = connection.getresponse()
@@ -294,20 +300,21 @@ def execute(operation, identifier):
             raise ValueError("welcome_audio_required")
         if phase == "group" and row["website_receipt"].get("status") != "accepted":
             raise ValueError("welcome_website_required")
-        if row["registration_first"]:
-            if phase in {"website", "group"} and (
-                not row["contact_id"] or not row["identity_confirmed"]
-            ):
-                raise ValueError("welcome_registration_required")
-            if (
-                phase == "question"
-                and row["welcome_required"]
-                and row["platform"] != "tiktok"
-                and row["audio_receipt"].get("status") != "accepted"
-            ):
-                raise ValueError("welcome_audio_required")
+        early_question = phase == "question" and onboarding.ask_registration_now(
+            {**row, "state": "pending"}
+        )
         if (
-            phase == "question"
+            not early_question
+            and row["registration_first"]
+            and phase == "question"
+            and row["welcome_required"]
+            and row["platform"] != "tiktok"
+            and row["audio_receipt"].get("status") != "accepted"
+        ):
+            raise ValueError("welcome_audio_required")
+        if (
+            not early_question
+            and phase == "question"
             and row["platform"] != "tiktok"
             and not row["registration_first"]
             and row["welcome_required"]
@@ -334,18 +341,13 @@ def execute(operation, identifier):
                 from . import tiktok_conversation
 
                 messages[phase] = tiktok_conversation.draft(db, row, phase)
-            if row["registration_first"] and phase == "question":
-                candidate = row["details"]
-                if set(candidate) == {"name", "phone"}:
-                    messages["question"] = (
-                        f"Para registrarte, ¿confirmas que tu nombre completo es {candidate['name']} "
-                        f"y tu celular es {candidate['phone']}? Responde Confirmo o corrige los datos: "
-                        "Nombre completo: … Celular: …"
-                    )
-                else:
-                    messages["question"] = (
-                        "Para registrarte, envíame tu nombre completo y número de celular. Puedes escribir: Nombre completo: … Celular: …"
-                    )
+            if phase == "question" and row["platform"] in {"facebook", "whatsapp"}:
+                messages["question"] = onboarding.registration_prompt(row)
+            if row["platform"] == "facebook" and phase == "question":
+                from .pasadia_knowledge import PRIVATE_INVITATION, campaign_active
+
+                if campaign_active():
+                    messages["question"] += "\n\n" + PRIVATE_INVITATION
             message = messages[phase]
             command = Execute(
                 operation="sendInboxMessage",

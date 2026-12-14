@@ -6,7 +6,7 @@ export const buyerGuidePath = "/lotes-acacias-desde-bogota-soacha";
 export const homeTitle =
   "Lotes en Acacías, Meta desde $13 millones | Jardines del Encanto";
 export const homeDescription =
-  "Lotes de 7 × 14 m (98 m²) en Acacías, Meta, desde $13 millones COP. Financiación hasta 24 meses. Fotos reales, plano y visitas desde Bogotá y Soacha.";
+  "Lotes en Acacías, Meta, desde $13 millones COP. Consulta el proyecto, las opciones de financiación y coordina una visita con un asesor.";
 export const guideTitle =
   "Lotes en Acacías desde Bogotá y Soacha | Jardines del Encanto";
 export const guideDescription =

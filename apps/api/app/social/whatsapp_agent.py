@@ -552,13 +552,14 @@ def generate(job, row):
         "ni afirmes que registraste datos, enviaste audio o diste de baja a alguien sin resultado "
         "confirmado de la aplicación. No inventes enlaces ni condiciones comerciales."
     )
-    messages = public_messages(messages, job["content"], instructions, published["knowledge"])
+    knowledge = shared_profile.runtime_knowledge(published["knowledge"])
+    messages = public_messages(messages, job["content"], instructions, knowledge)
     result = bridge.request(
         "/public-reply",
         {
             "messages": messages,
             "instructions": instructions,
-            "knowledge": published["knowledge"],
+            "knowledge": knowledge,
         },
         timeout=48,
     )

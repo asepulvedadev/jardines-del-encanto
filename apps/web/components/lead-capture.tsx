@@ -1,5 +1,7 @@
 "use client";
 
+import { activeFair } from "../lib/fair-event";
+
 import {
   createContext,
   useContext,
@@ -206,7 +208,7 @@ export function LeadCaptureProvider({ children }: { children: ReactNode }) {
         <p id="lead-capture-description">
           {code
             ? "Guarda tu código y compártelo con nuestro asesor."
-            : "Déjanos tu nombre y celular para registrar tu interés y recibir tu código de cupo."}
+            : `Déjanos tu nombre y celular para recibir información de la feria de Suba del ${activeFair.dateLabel.toLowerCase()} y tu código de registro de interés.`}
         </p>
         {code ? (
           <div className="lead-capture-success" role="status">

@@ -1,23 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { eventCountdownSeconds, formatEventCountdown } from "../lib/launch-cycle";
-import { soachaEvent } from "../lib/soacha-event";
+import { useEffect } from "react";
+import { pasadia } from "../lib/pasadia";
 import { LeadCaptureButton } from "./lead-capture";
 
-export function LaunchBanner() {
-  const [remaining, setRemaining] = useState<number | null>(null);
-  useEffect(() => {
-    const target = Date.parse(soachaEvent.startsAt);
-    const update = () => setRemaining(eventCountdownSeconds(Date.now(), target));
-    update();
-    const interval = window.setInterval(update, 1000);
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, []);
+export function LaunchBanner({ showPasadia }: { showPasadia: boolean }) {
   return (
     <aside className="launch-banner" aria-label="Precio de lanzamiento">
       <div className="container launch-content">
@@ -27,16 +14,11 @@ export function LaunchBanner() {
             Lotes desde $13 millones <small>COP</small>
           </strong>
         </p>
-        <div className="launch-cycle" data-launch-cycle data-event-start={soachaEvent.startsAt}>
-          <span
-            className="launch-clock"
-            role="timer"
-            aria-live="off"
-            aria-label={`Tiempo restante para la feria: ${soachaEvent.dateLabel}, 8:00 a. m., hora de Colombia`}
-          >
-            {remaining === null ? "— : — : —" : remaining === 0 ? "La feria ya comenzó" : formatEventCountdown(remaining)}
-          </span>
-        </div>
+        {showPasadia && (
+          <a href="#pasadia-acacias" className="launch-clock">
+            Pasadía · <time dateTime={pasadia.date}>20 de diciembre</time>
+          </a>
+        )}
         <LeadCaptureButton className="button button-lime" />
       </div>
     </aside>

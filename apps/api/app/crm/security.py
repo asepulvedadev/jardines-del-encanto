@@ -48,7 +48,7 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def session(request: Request):
+def _session(request: Request, roles):
     # Reject anonymous access before opening a database connection or reading configuration.
     token = request.cookies.get("__Host-jardines_session") or request.cookies.get(
         "jardines_session"
@@ -62,10 +62,10 @@ def session(request: Request):
         record = db.execute(
             """UPDATE crm.sessions s SET last_seen = now() FROM crm.users u
                WHERE s.token_hash = %s AND s.user_id = u.id AND u.enabled
-                 AND u.role = 'admin' AND s.expires_at > now()
+                 AND u.role = ANY(%s) AND s.expires_at > now()
                  AND s.last_seen > now() - interval '30 minutes'
                RETURNING u.id, u.username, u.role, s.csrf_token, s.token_hash""",
-            (digest(token),),
+            (digest(token), list(roles)),
         ).fetchone()
     if not record:
         raise HTTPException(401, "authentication_required")
@@ -76,6 +76,15 @@ def session(request: Request):
         ):
             raise HTTPException(403, "invalid_csrf")
     return record
+
+
+def session(request: Request):
+    return _session(request, ("admin",))
+
+
+def contracts_session(request: Request):
+    # Contract advisors have no access to the global administrator API.
+    return _session(request, ("admin", "contracts_advisor"))
 
 
 def authenticate(username, password):
@@ -102,7 +111,12 @@ def authenticate(username, password):
         valid = password_hash.verify(password, user["password_hash"] if user else _dummy_hash)
     finally:
         _hash_slots.release()
-    if not user or not valid or not user["enabled"] or user["role"] != "admin":
+    if (
+        not user
+        or not valid
+        or not user["enabled"]
+        or user["role"] not in ("admin", "contracts_advisor")
+    ):
         raise HTTPException(401, "invalid_credentials")
     with connect() as db:
         db.execute("DELETE FROM crm.login_limits WHERE key = %s", ("user:" + username,))

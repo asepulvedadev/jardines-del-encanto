@@ -384,6 +384,7 @@ def test_runtime_role_cannot_delete_or_change_customer_schema(client):
             "name",
             "phone",
             "source",
+            "fair_campaign",
             "version",
             "created_at",
             "updated_at",

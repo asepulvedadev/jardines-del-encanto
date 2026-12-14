@@ -1,0 +1,22 @@
+.crm-sidebar nav .crm-receipts-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  color: #526056;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crm-sidebar nav .crm-receipts-nav:hover {
+  background: #eef3e8;
+  color: #062619;
+}
+
+.crm-sidebar nav .crm-receipts-nav:focus-visible {
+  outline: 2px solid #507010;
+  outline-offset: 2px;
+}

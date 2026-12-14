@@ -35,7 +35,21 @@ const config: NextConfig = {
           { key: "Cache-Control", value: "no-store, private" },
         ],
       },
-      ...["/crm/:path*", "/login", "/api/:path*", "/health/:path*"].map(
+      {
+        source: "/recibos/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store, private" },
+        ],
+      },
+      {
+        source: "/contratos/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store, private" },
+        ],
+      },
+      ...["/crm/:path*", "/contratos/:path*", "/recibos/:path*", "/login", "/api/:path*", "/health/:path*"].map(
         (source) => ({
           source,
           headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],

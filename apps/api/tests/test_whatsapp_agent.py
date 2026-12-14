@@ -413,7 +413,10 @@ def test_shared_profile_cas_and_published_content_replace_channel_duplicates(con
     event = payload("573001110003")
     assert send(client, c, event).status_code == 200
     agent.tick()
-    assert len(sent) == 1 and captured[0]["knowledge"] == "New shared verified knowledge"
+    assert len(sent) == 1
+    assert captured[0]["knowledge"] == profile.runtime_knowledge("New shared verified knowledge")
+    assert "New shared verified knowledge" in captured[0]["knowledge"]
+    assert "Stale channel knowledge" not in captured[0]["knowledge"]
     assert jobs(owner)[0]["shared_profile_version"] == state["shared_profile_version"]+1
     assert client.get("/crm/social/whatsapp-agent").json()["knowledge"] == "New shared verified knowledge"
 
