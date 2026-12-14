@@ -1,7 +1,5 @@
 "use client";
 
-import { activeFair } from "../lib/fair-event";
-
 import {
   createContext,
   useContext,
@@ -56,7 +54,13 @@ export function LeadCaptureButton({
   );
 }
 
-export function LeadCaptureProvider({ children }: { children: ReactNode }) {
+export function LeadCaptureProvider({
+  children,
+  pasadiaDate,
+}: {
+  children: ReactNode;
+  pasadiaDate?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const attempted = useRef(false);
@@ -208,15 +212,17 @@ export function LeadCaptureProvider({ children }: { children: ReactNode }) {
         <p id="lead-capture-description">
           {code
             ? "Guarda tu código y compártelo con nuestro asesor."
-            : `Déjanos tu nombre y celular para recibir información de la feria de Suba del ${activeFair.dateLabel.toLowerCase()} y tu código de registro de interés.`}
+            : pasadiaDate
+              ? `Déjanos tu nombre y celular para recibir información del pasadía de Acacías del ${pasadiaDate.toLowerCase()} y tu código de registro de interés.`
+              : "Déjanos tu nombre y celular para recibir información de Jardines del Encanto y tu código de registro de interés."}
         </p>
         {code ? (
           <div className="lead-capture-success" role="status">
             <span>Tu código de cupo</span>
             <strong className="lead-capture-code">{code}</strong>
             <p>
-              Este código confirma tu registro de interés. No reserva un lote ni
-              garantiza precio o disponibilidad.
+              Este código confirma tu registro de interés. No reserva un lote
+              ni un cupo para el pasadía, ni garantiza precio o disponibilidad.
             </p>
             <a
               className="button button-primary"

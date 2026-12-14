@@ -68,7 +68,7 @@ export default function Home() {
           __html: serializeGraph(publicGraph(homeTitle, homeDescription, "/")),
         }}
       />
-      <LeadCaptureProvider>
+      <LeadCaptureProvider pasadiaDate={showPasadia ? pasadia.dateLabel : undefined}>
         <LandingMotion />
         <a href="#contenido" className="skip-link">
           Saltar al contenido

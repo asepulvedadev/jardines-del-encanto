@@ -3,6 +3,18 @@ import { test } from "node:test";
 
 const base = process.env.LANDING_BASE_URL ?? "http://127.0.0.1:4317";
 
+test("the registration dialog uses the same campaign as the landing", async () => {
+  const html = await (await fetch(base)).text();
+  const description = html.match(/<p id="lead-capture-description">([^<]+)<\/p>/)?.[1] ?? "";
+  assert.doesNotMatch(description, /Suba|13 de diciembre/i);
+  assert.match(description, /registro de interés/i);
+  if (html.includes('id="pasadia-acacias"')) {
+    assert.match(description, /pasadía de Acacías del domingo 20 de diciembre de 2026/i);
+  } else {
+    assert.doesNotMatch(description, /20 de diciembre/i);
+  }
+});
+
 test("the landing uses the original project logo without desktop or mobile menus", async () => {
   const html = await (await fetch(base)).text();
   const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
