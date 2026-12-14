@@ -26,6 +26,9 @@ test('tracker records one page view and allowlisted clicks without link text, fo
  h.listeners.get('click')({target:new Element(target)});await settle();
  assert.deepEqual(JSON.parse(h.calls[2].options.body),{path:'/',source:'facebook',event:'whatsapp_click'});
  assert.equal(h.calls[2].options.keepalive,true);assert.equal(h.calls[2].options.credentials,'same-origin');
+ const pasadia={getAttribute:()=>'/pasadia',hasAttribute:key=>key==='data-pasadia-registration'};
+ h.listeners.get('click')({target:new Element(pasadia)});await settle();
+ assert.deepEqual(JSON.parse(h.calls[3].options.body),{path:'/',source:'facebook',event:'registration_open'});
  assert.doesNotMatch(h.calls.map(x=>JSON.stringify(x)).join(''),/573008348478|secret|phone=|private/);
  h.cleanup();assert.equal(h.listeners.size,0);
  }finally{h.restore();}

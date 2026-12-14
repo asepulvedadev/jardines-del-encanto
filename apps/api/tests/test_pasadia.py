@@ -124,8 +124,68 @@ def test_real_advisor_can_register_without_global_crm_access(authenticated):  # 
         created = advisor.post("/crm/pasadia", json=registration)
         assert created.status_code == 201
         assert created.json()["total"] == 200_000
+        assert created.json()["paid"] is False and created.json()["origin"] == "crm"
         assert advisor.post("/crm/pasadia", json=registration).json()["id"] == created.json()["id"]
         assert len(advisor.get("/crm/pasadia").json()["registrations"]) == 1
         assert other.get("/crm/pasadia").json()["registrations"] == []
+        other.headers["X-CSRF-Token"] = other.get("/crm/pasadia").json()["csrf_token"]
+        payment = f"/crm/pasadia/{created.json()['id']}/payment"
+        assert other.patch(payment, json={"paid": True, "version": 1}).status_code == 404
+        assert advisor.patch(payment, json={"paid": True, "version": 1}).json()["paid"] is True
         assert len(admin.get("/crm/pasadia").json()["registrations"]) == 1
         assert admin.get("/crm/workspace").json()["fair_campaigns"]["all"] == 0
+
+
+def test_web_coupon_and_crm_payment_share_one_record(authenticated, monkeypatch):  # noqa: F811
+    import psycopg
+    from fastapi.testclient import TestClient
+
+    from app.crm import pasadia
+    from app.main import app
+
+    admin, owner_url, _ = authenticated
+    origin = "http://127.0.0.1:4320"
+    monkeypatch.setattr(pasadia, "campaign_active", lambda: True)
+    data = {
+        "name": "Asistente de prueba",
+        "phone": "3007654321",
+        "with_transport": 2,
+        "without_transport": 1,
+        "request_id": str(uuid4()),
+        "consent": True,
+    }
+    with TestClient(app, base_url=origin, headers={"Origin": origin}) as guest:
+        path = "/public/pasadia/register"
+        assert guest.post(path, json={**data, "paid": True}).status_code == 422
+        assert guest.post(path, json={**data, "consent": False}).status_code == 422
+        assert guest.post(path, json=data, headers={"Origin": "https://example.org"}).status_code == 403
+        registered = guest.post(path, json=data)
+        assert registered.status_code == 201
+        coupon = registered.json()
+        assert coupon["paid"] is False and coupon["total"] == 200_000
+        assert not {"name", "phone", "id", "request_id"} & coupon.keys()
+        assert guest.post(path, json=data).json() == coupon
+        assert guest.post(path, json={**data, "request_id": str(uuid4())}).status_code == 409
+        status = "/public/pasadia/status"
+        assert guest.post(status, json={"code": str(uuid4())}).status_code == 404
+        assert guest.post(status, json={"code": coupon["code"]}).json() == coupon
+        ticket, = admin.get("/crm/pasadia").json()["registrations"]
+        assert ticket["code"] == coupon["code"] and ticket["origin"] == "web"
+        payment = f"/crm/pasadia/{ticket['id']}/payment"
+        assert guest.patch(payment, json={"paid": True, "version": 1}).status_code == 401
+        assert admin.patch(payment, json={"paid": True, "version": 1}, headers={"X-CSRF-Token":"wrong"}).status_code == 403
+        paid = admin.patch(payment, json={"paid": True, "version": 1})
+        assert paid.status_code == 200 and paid.json()["paid"] is True
+        assert guest.post(status, json={"code": coupon["code"]}).json()["paid"] is True
+        assert admin.patch(payment, json={"paid": False, "version": 1}).status_code == 409
+        assert admin.patch(payment, json={"paid": False, "version": 2}).json()["paid"] is False
+        assert guest.post(status, json={"code": coupon["code"]}).json()["paid"] is False
+        monkeypatch.setattr(pasadia, "campaign_active", lambda: False)
+        assert guest.post(path, json={**data, "phone": "3007654322"}).status_code == 409
+        assert guest.post(status, json={"code": coupon["code"]}).status_code == 200
+    with psycopg.connect(owner_url) as db:
+        history = db.execute(
+            """SELECT paid,version FROM crm.pasadia_payment_events
+               WHERE registration_id=%s ORDER BY version""", (ticket["id"],)
+        ).fetchall()
+        assert history == [(True, 2), (False, 3)]

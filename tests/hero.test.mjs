@@ -29,7 +29,7 @@ test("the hero offers an opt-in 3D experience without hiding contact or the 2D p
   assert.match(html, /data-hero-experience/);
   assert.match(html, /aria-pressed="false"[^>]*>[^<]*Maqueta 3D/);
   assert.match(html, /href="#plano"/);
-  assert.match(html, /Quiero mi cupo/);
+  assert.match(html, /Separar cupo|Quiero mi cupo/);
   assert.match(html, /Visualización arquitectónica/);
   assert.match(html, /Maqueta conceptual/);
 });
@@ -80,10 +80,11 @@ test("public responses deliver the complete HTML and exact hero assets", async (
   }
 });
 
-test("every cupo CTA is a button associated with the single registration dialog", async () => {
+test("every cupo CTA has the correct destination for the active campaign", async () => {
   const html = await (await fetch(base)).text();
-  assert.equal((html.match(/data-lead-capture-trigger/g) ?? []).length, 5);
-  assert.equal((html.match(/<dialog[^>]*class="lead-capture"/g) ?? []).length, 1);
+  const hasPasadia = html.includes('id="pasadia-acacias"');
+  assert.equal((html.match(/data-lead-capture-trigger/g) ?? []).length, hasPasadia ? 0 : 5);
+  assert.equal((html.match(/<dialog[^>]*class="lead-capture"/g) ?? []).length, hasPasadia ? 0 : 1);
   for (const anchor of html.matchAll(/<a\b[^>]*>[\s\S]*?<\/a>/g)) {
     assert.doesNotMatch(anchor[0], /Quiero mi cupo/);
   }
@@ -94,7 +95,11 @@ test("every cupo CTA is a button associated with the single registration dialog"
 test(
   "all cupo buttons reuse the modal, preserve fields and focus, and never redirect or submit on opening",
   { skip: !browserModule },
-  async () => {
+  async (t) => {
+    if ((await (await fetch(base)).text()).includes('id="pasadia-acacias"')) {
+      t.skip("The active Pasadía replaces the regular interest dialog.");
+      return;
+    }
     await withBrowser(async (browser) => {
       for (const width of [1440, 390]) {
         const context = await browser.newContext({ viewport: { width, height: 1000 } });

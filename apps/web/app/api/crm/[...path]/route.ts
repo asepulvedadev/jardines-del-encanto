@@ -35,6 +35,7 @@ const rules: [RegExp, string[]][] = [
     ["GET"],
   ],
   [/^pasadia$/, ["GET", "POST"]],
+  [/^pasadia\/[1-9][0-9]{0,15}\/payment$/, ["PATCH"]],
   [/^broadcasts$/, ["GET", "POST"]],
   [/^broadcasts\/catalog$/, ["GET"]],
   [/^broadcasts\/(preview|templates|filter)$/, ["POST"]],

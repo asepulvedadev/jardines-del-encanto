@@ -3,15 +3,20 @@ import { test } from "node:test";
 
 const base = process.env.LANDING_BASE_URL ?? "http://127.0.0.1:4317";
 
-test("the registration dialog uses the same campaign as the landing", async () => {
+test("Separar cupo links to the Pasadía form while the event is active", async () => {
   const html = await (await fetch(base)).text();
-  const description = html.match(/<p id="lead-capture-description">([^<]+)<\/p>/)?.[1] ?? "";
-  assert.doesNotMatch(description, /Suba|13 de diciembre/i);
-  assert.match(description, /registro de interés/i);
   if (html.includes('id="pasadia-acacias"')) {
-    assert.match(description, /pasadía de Acacías del domingo 20 de diciembre de 2026/i);
+    const links = html.match(/<a\b[^>]*data-pasadia-registration[^>]*>[^<]*Separar cupo[\s\S]*?<\/a>/g) ?? [];
+    assert.equal(links.length, 6);
+    for (const link of links) assert.match(link, /href="\/pasadia"/);
+    assert.doesNotMatch(html, /<dialog[^>]*id="lead-capture-dialog"/);
+    const form = await fetch(`${base}/pasadia`);
+    assert.equal(form.status, 200);
   } else {
-    assert.doesNotMatch(description, /20 de diciembre/i);
+    const description = html.match(/<p id="lead-capture-description">([^<]+)<\/p>/)?.[1] ?? "";
+    assert.match(description, /registro de interés/i);
+    assert.doesNotMatch(description, /Suba|13 de diciembre|20 de diciembre/i);
+    assert.doesNotMatch(html, /<a[^>]*data-pasadia-registration/);
   }
 });
 
@@ -73,7 +78,7 @@ test("existing infrastructure health contract and security headers remain intact
 test("the landing keeps the project offer and explorer without an unconfirmed event countdown", async () => {
   const html = await (await fetch(base)).text();
   assert.match(html, /Precio de lanzamiento/);
-  assert.match(html, /Quiero mi cupo/);
+  assert.match(html, /Separar cupo|Quiero mi cupo/);
   assert.match(html, /data-hero-film/);
   assert.doesNotMatch(html, /data-event-start=|Tiempo restante para la feria/);
   assert.doesNotMatch(html, /Ciclo diario/);
@@ -86,8 +91,9 @@ test("the landing keeps the project offer and explorer without an unconfirmed ev
   assert.doesNotMatch(html, /Descargar plano PDF/);
 });
 
-test("the landing has a dismissible named cupo form with explicit contact consent", async () => {
+test("outside the Pasadía the landing keeps a named cupo dialog and explicit contact consent", async () => {
   const html = await (await fetch(base)).text();
+  if (html.includes('id="pasadia-acacias"')) return;
   assert.match(html, /lead-capture-title/);
   assert.match(html, /Nombre completo/);
   assert.match(html, /Número de celular/);
@@ -182,9 +188,14 @@ test("the event reflows, navigates and opens only the intended WhatsApp draft", 
       assert.equal(destination.pathname, "/573008348478");
       assert.match(destination.searchParams.get("text"), /Acacías el 20 de diciembre/);
       await popup.close();
-      await page.locator(".hero-actions [data-lead-capture-trigger]").click();
-      await page.locator("dialog.lead-capture").waitFor({ state: "visible" });
-      assert.equal(await page.locator("dialog[open]").count(), 1);
+      await page.locator(".hero-actions [data-pasadia-registration]").click();
+      await page.waitForURL("**/pasadia");
+      await page.getByRole("heading", { name: "Inscripción al pasadía" }).waitFor();
+      await page.getByRole("button", { name: "Generar cupón por pagar" }).waitFor();
+      const consent = page.getByRole("checkbox", { name: /Autorizo usar mis datos/ });
+      assert.equal(await consent.isChecked(), false);
+      assert.equal(await consent.getAttribute("required"), "");
+      assert.equal(await page.locator("dialog[open]").count(), 0);
       assert.deepEqual(errors, []);
       await context.close();
     }

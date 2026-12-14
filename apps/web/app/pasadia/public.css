@@ -1,0 +1,5 @@
+.pasadia-public { max-width: 48rem; }
+.pasadia-public .pasadia-panel { margin-top: 1.25rem; }
+.pasadia-public .pasadia-consent { display: flex; align-items: center; gap: .75rem; }
+.pasadia-public .pasadia-consent input { width: 1.25rem; min-height: 1.25rem; margin: 0; }
+.pasadia-public .pasadia-ticket { max-width: none; }

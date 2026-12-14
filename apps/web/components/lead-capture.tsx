@@ -25,7 +25,17 @@ function remember(key: string, value: string) {
 const LeadCaptureContext = createContext<{
   show: () => void;
   registered: boolean;
+  pasadiaActive: boolean;
 } | null>(null);
+
+export function PasadiaRegistrationLink({
+  className = "button button-primary",
+  id,
+}: { className?: string; id?: string }) {
+  return <a id={id} className={className} data-pasadia-registration href="/pasadia">
+    Separar cupo <span className="button-arrow" aria-hidden="true">↗</span>
+  </a>;
+}
 
 export function LeadCaptureButton({
   className = "button button-primary",
@@ -36,6 +46,7 @@ export function LeadCaptureButton({
 }) {
   const capture = useContext(LeadCaptureContext);
   if (!capture) throw new Error("LeadCaptureButton requires LeadCaptureProvider");
+  if (capture.pasadiaActive) return <PasadiaRegistrationLink className={className} id={id} />;
   return (
     <button
       id={id}
@@ -56,10 +67,10 @@ export function LeadCaptureButton({
 
 export function LeadCaptureProvider({
   children,
-  pasadiaDate,
+  pasadiaActive,
 }: {
   children: ReactNode;
-  pasadiaDate?: string;
+  pasadiaActive: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -81,6 +92,7 @@ export function LeadCaptureProvider({
   }
 
   useEffect(() => {
+    if (pasadiaActive) return;
     let seen = false;
     try {
       seen = sessionStorage.getItem(SEEN) === "1";
@@ -107,7 +119,7 @@ export function LeadCaptureProvider({
     );
     observer.observe(heading);
     return () => observer.disconnect();
-  }, []);
+  }, [pasadiaActive]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -172,9 +184,9 @@ export function LeadCaptureProvider({
   }
 
   return (
-    <LeadCaptureContext.Provider value={{ show, registered: Boolean(code) }}>
+    <LeadCaptureContext.Provider value={{ show, registered: Boolean(code), pasadiaActive }}>
       {children}
-      <dialog
+      {!pasadiaActive && <dialog
         id="lead-capture-dialog"
         className="lead-capture"
         ref={dialog}
@@ -212,9 +224,7 @@ export function LeadCaptureProvider({
         <p id="lead-capture-description">
           {code
             ? "Guarda tu código y compártelo con nuestro asesor."
-            : pasadiaDate
-              ? `Déjanos tu nombre y celular para recibir información del pasadía de Acacías del ${pasadiaDate.toLowerCase()} y tu código de registro de interés.`
-              : "Déjanos tu nombre y celular para recibir información de Jardines del Encanto y tu código de registro de interés."}
+            : "Déjanos tu nombre y celular para recibir información de Jardines del Encanto y tu código de registro de interés."}
         </p>
         {code ? (
           <div className="lead-capture-success" role="status">
@@ -308,7 +318,7 @@ export function LeadCaptureProvider({
             </span>
           </form>
         )}
-      </dialog>
+      </dialog>}
     </LeadCaptureContext.Provider>
   );
 }

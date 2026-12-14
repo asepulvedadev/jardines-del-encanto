@@ -34,7 +34,7 @@ class RegistrationInput(Input):
         return value
 
 
-def throttle(phone):
+def throttle(phone, namespace=""):
     # Durable global + normalized-phone budgets; never trust forwarded IP headers.
     with connect() as db:
         db.execute("DELETE FROM crm.landing_limits WHERE window_start < now() - interval '1 day'")
@@ -47,7 +47,7 @@ def throttle(phone):
                      window_start = CASE WHEN crm.landing_limits.window_start < now() - interval '10 minutes'
                        THEN now() ELSE crm.landing_limits.window_start END
                    RETURNING attempts""",
-                (key,),
+                (namespace + key,),
             ).fetchone()["attempts"]
             if attempts > maximum:
                 db.commit()
@@ -84,6 +84,11 @@ def register(data):
 
 @router.post("/registrations", status_code=201)
 async def capture(request: Request):
+    data = await read_public_json(request, RegistrationInput)
+    return await run_in_threadpool(register, data)
+
+
+async def read_public_json(request: Request, model):
     require_origin(request)
     if (
         request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -96,7 +101,6 @@ async def capture(request: Request):
             raise HTTPException(413, "request_too_large")
         body.extend(chunk)
     try:
-        data = RegistrationInput.model_validate_json(body)
+        return model.model_validate_json(body)
     except ValidationError:
         raise HTTPException(422, "invalid_input") from None
-    return await run_in_threadpool(register, data)

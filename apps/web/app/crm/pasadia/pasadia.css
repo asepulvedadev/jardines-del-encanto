@@ -26,3 +26,8 @@
   .pasadia-no-print { display: none !important; }
   .pasadia-ticket { border-radius: 0; max-width: none; margin: 0; }
 }
+.pasadia-status { display: inline-block; border-radius: 4px; padding: .2rem .55rem; font-weight: 700; font-size: .85rem; }
+.pasadia-status.is-paid { background: #eaf5ec; color: #216e47; }
+.pasadia-status.is-pending { background: #fff4db; color: #855708; }
+.pasadia-coupon-code { overflow-wrap: anywhere; }
+.pasadia-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-block: .75rem; }

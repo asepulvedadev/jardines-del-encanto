@@ -1,5 +1,6 @@
 import { pasadia, eventMoney } from "../lib/pasadia";
 import { whatsappLink } from "../lib/project";
+import { PasadiaRegistrationLink } from "./lead-capture";
 
 const requestMessage =
   "Hola. Quiero solicitar cupos para el pasadía de Jardines del Encanto en Acacías el 20 de diciembre. ¿Me ayudan a registrar los asistentes con y sin transporte?";
@@ -26,7 +27,10 @@ export function PasadiaEvent() {
             Si te falta completar la cuota inicial, puedes hablar con un asesor
             para hacerlo durante la visita.
           </p>
-          <PasadiaContact />
+          <div className="pasadia-actions">
+            <PasadiaRegistrationLink />
+            <PasadiaContact />
+          </div>
           <p className="pasadia-logistics">
             Te confirmaremos el horario, el punto de encuentro y la logística
             del transporte cuando estén definidos.

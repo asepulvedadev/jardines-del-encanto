@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { eventMoney, pasadia, pasadiaTotal } from "../../lib/pasadia";
+import { eventMoney, pasadia, pasadiaTotal, type PasadiaCoupon } from "../../lib/pasadia";
+import { PasadiaCouponDetails, PasadiaPaymentBadge } from "../pasadia-coupon";
 
-type Ticket = {
+type Ticket = PasadiaCoupon & {
   id: number;
   name: string;
   phone: string;
-  with_transport: number;
-  without_transport: number;
-  total: number;
+  version: number;
+  origin: "web" | "crm";
 };
 
 const endpoint = "/api/crm/pasadia";
@@ -24,6 +24,8 @@ export function PasadiaWorkspace({ backHref }: { backHref: "/crm" | "/contratos"
   const [error, setError] = useState("");
   const [signedOut, setSignedOut] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [changingPayment, setChangingPayment] = useState(false);
+  const paymentLock = useRef(false);
   const [loading, setLoading] = useState(true);
   const key = useRef("");
   const quantity = form.withTransport + form.withoutTransport;
@@ -84,6 +86,34 @@ export function PasadiaWorkspace({ backHref }: { backHref: "/crm" | "/contratos"
     } finally { setSaving(false); }
   }
 
+  async function changePayment(item: Ticket) {
+    if (!csrf || paymentLock.current) return;
+    const paid = !item.paid;
+    if (!window.confirm(paid ? "¿Confirmas que recibiste el pago completo de este cupón?" : "¿Volver a marcar este cupón como por pagar? El cambio quedará en el historial.")) return;
+    paymentLock.current = true;
+    setChangingPayment(true);
+    setError("");
+    try {
+      const response = await fetch(`${endpoint}/${item.id}/payment`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ paid, version: item.version }),
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.status === 409) return setError("Este cupón cambió. Recarga la página antes de registrar el pago otra vez.");
+      if (response.status === 401) { setSignedOut(true); return; }
+      if (!response.ok) throw new Error();
+      const updated: Ticket = await response.json();
+      setTickets(previous => previous.map(entry => entry.id === updated.id ? updated : entry));
+      setTicket(previous => previous?.id === updated.id ? updated : previous);
+    } catch {
+      setError("No pudimos confirmar el cambio. Recarga la página para verificar el estado actual.");
+    } finally {
+      paymentLock.current = false;
+      setChangingPayment(false);
+    }
+  }
+
   function edit(value: Partial<typeof initial>) {
     key.current = "";
     setForm(previous => ({ ...previous, ...value }));
@@ -104,7 +134,7 @@ export function PasadiaWorkspace({ backHref }: { backHref: "/crm" | "/contratos"
       {csrf && <div className="pasadia-workspace-grid pasadia-no-print">
         <form onSubmit={save} className="pasadia-panel">
           <h2>Nueva inscripción</h2>
-          <label>Nombre de quien reserva
+          <label>Nombre de quien se inscribe
             <input required disabled={saving} minLength={2} maxLength={120} autoComplete="name" value={form.name} onChange={e => edit({ name: e.target.value })} />
           </label>
           <label>Celular
@@ -121,30 +151,32 @@ export function PasadiaWorkspace({ backHref }: { backHref: "/crm" | "/contratos"
           </fieldset>
           <p className="pasadia-total" aria-live="polite">{quantity} asistentes <strong>{eventMoney(total)} COP</strong></p>
           <button type="submit" disabled={saving || quantity < 1 || quantity > pasadia.maxAttendees}>
-            {saving ? "Registrando…" : "Registrar y generar boleta"}
+            {saving ? "Registrando…" : "Registrar y generar cupón"}
           </button>
         </form>
         <section className="pasadia-panel" aria-labelledby="pasadia-registered">
           <h2 id="pasadia-registered">Inscripciones guardadas</h2>
           {tickets.length === 0 ? <p>Aún no hay inscripciones visibles.</p> :
             <ul className="pasadia-attendees">{tickets.map(item => <li key={item.id}>
-              <span><strong>{item.name}</strong><br />{item.with_transport + item.without_transport} asistentes · {eventMoney(item.total)} COP</span>
-              <button type="button" onClick={() => setTicket(item)} aria-label={`Ver boleta de ${item.name}`}>{code(item.id)}</button>
+              <span><strong>{item.name}</strong><br />{item.with_transport + item.without_transport} asistentes · {eventMoney(item.total)} COP<br /><PasadiaPaymentBadge paid={item.paid} /> · {item.origin === "web" ? "Formulario web" : "CRM"}</span>
+              <button type="button" onClick={() => setTicket(item)} aria-label={`Ver cupón de ${item.name}`}>{code(item.id)}</button>
             </li>)}</ul>}
         </section>
       </div>}
       {ticket && <section className="pasadia-panel pasadia-ticket" aria-labelledby="pasadia-ticket-title">
         <p className="pasadia-kicker">JARDINES DEL ENCANTO</p>
-        <h2 id="pasadia-ticket-title">Boleta de inscripción</h2>
+        <h2 id="pasadia-ticket-title">Cupón de inscripción</h2>
         <p><strong>{code(ticket.id)}</strong> · {ticket.name}</p>
-        <p>{pasadia.dateLabel} · {pasadia.place}</p>
-        <dl>
-          <div><dt>Con transporte</dt><dd>{ticket.with_transport} × {eventMoney(pasadia.withTransport)}</dd></div>
-          <div><dt>Sin transporte</dt><dd>{ticket.without_transport} × {eventMoney(pasadia.withoutTransport)}</dd></div>
-          <div><dt>Total del pasadía</dt><dd><strong>{eventMoney(ticket.total)} COP</strong></dd></div>
-        </dl>
-        <p>Horario y logística por confirmar. Esta boleta acredita la inscripción, no el pago.</p>
-        <button className="pasadia-no-print" type="button" onClick={() => window.print()}>Imprimir o guardar como PDF</button>
+        <p>Celular: +{ticket.phone}</p>
+        <p>Código público: <strong className="pasadia-coupon-code">{ticket.code}</strong></p>
+        <PasadiaCouponDetails coupon={ticket} />
+        <div className="pasadia-actions pasadia-no-print">
+          <button type="button" disabled={changingPayment || signedOut} onClick={() => void changePayment(ticket)}>
+            {changingPayment ? "Guardando…" : ticket.paid ? "Volver a por pagar" : "Marcar como pagado"}
+          </button>
+          <a href={`/pasadia#${ticket.code}`} target="_blank" rel="noopener noreferrer">Abrir cupón para compartir</a>
+          <button type="button" onClick={() => window.print()}>Imprimir o guardar como PDF</button>
+        </div>
       </section>}
     </main>
   );

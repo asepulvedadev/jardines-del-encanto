@@ -126,7 +126,7 @@ test("private, login and API routes remain noindex", async () => {
   }
 });
 
-test("the buyer guide reflows and leads back to the working interest modal", { skip: !process.env.HERO_PLAYWRIGHT_MODULE }, async () => {
+test("the buyer guide reflows and leads back to the active registration flow", { skip: !process.env.HERO_PLAYWRIGHT_MODULE }, async () => {
   const { chromium } = await import(process.env.HERO_PLAYWRIGHT_MODULE);
   const browser = await chromium.launch({
     headless: true,
@@ -148,9 +148,16 @@ test("the buyer guide reflows and leads back to the working interest modal", { s
       await page.getByRole("link", { name: "Conocer los lotes y registrar mi interés" }).click();
       // Native navigation commits while the new document is still loading.
       await page.waitForLoadState("load");
-      await page.locator(".hero-actions [data-lead-capture-trigger]").click();
-      await page.locator("dialog.lead-capture").waitFor({ state: "visible" });
-      assert.equal(await page.locator("dialog[open]").count(), 1);
+      const pasadia = page.locator(".hero-actions [data-pasadia-registration]");
+      if (await pasadia.count()) {
+        await pasadia.click();
+        await page.waitForURL("**/pasadia");
+        await page.getByRole("button", { name: "Generar cupón por pagar" }).waitFor();
+      } else {
+        await page.locator(".hero-actions [data-lead-capture-trigger]").click();
+        await page.locator("dialog.lead-capture").waitFor({ state: "visible" });
+        assert.equal(await page.locator("dialog[open]").count(), 1);
+      }
       assert.deepEqual(errors, []);
       await page.close();
     }

@@ -156,6 +156,12 @@ modal may save explicitly consented name/phone leads and issue
 a persistent interest-registration code. It is dismissible and does not reserve
 property, collect payment, or promise availability. Other contact links use WhatsApp.
 
+During the December 20 Acacías Pasadía, the primary actions instead read “Separar
+cupo” and link to the event form at `/pasadia`. Hide the generic automatic
+interest dialog while this registration is open. The event form issues its own
+pending coupon; it never collects payment. After the event, return to the
+general project interest flow and keep existing coupons consultable.
+
 ## 4. Space, shape and layout
 
 ### Public search visibility

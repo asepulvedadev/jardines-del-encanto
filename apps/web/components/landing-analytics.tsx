@@ -21,7 +21,8 @@ export function LandingAnalytics() {
       if (!(event.target instanceof Element)) return;
       const target = event.target.closest("a,button");
       if (!target) return;
-      const name = classifyAnalyticsClick(target.getAttribute("href") || "", target.hasAttribute("data-lead-capture-trigger"));
+      const isRegistration = target.hasAttribute("data-lead-capture-trigger") || target.hasAttribute("data-pasadia-registration");
+      const name = classifyAnalyticsClick(target.getAttribute("href") || "", isRegistration);
       if (name) send(name);
     };
     void fetch("/api/landing/analytics/config", { cache: "no-store", signal: controller.signal })
