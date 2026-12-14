@@ -23,19 +23,19 @@ const render = (extra = {}) => renderToStaticMarkup(React.createElement(LeadOrig
 
 test("all contacts reconcile with four named groups and readable source detail", () => {
   const html = render();
-  for (const text of ["De dónde vienen tus clientes", "Campañas y redes", "Respuestas a templates", "Base importada", "Otros orígenes", "246", "56", "121", "423", "Página web", "WhatsApp", "Cómo se clasifican"]) assert.ok(html.includes(text), text);
-  assert.equal((html.match(/>Ver clientes /g) ?? []).length, 4);
+  for (const text of ["De dónde vienen tus leads", "Campañas y redes", "Respuestas a templates", "Base importada", "Otros orígenes", "246", "56", "121", "423", "Página web", "WhatsApp", "Cómo se clasifican"]) assert.ok(html.includes(text), text);
+  assert.equal((html.match(/>Ver leads /g) ?? []).length, 4);
   assert.match(html, /No confirma atribución a un anuncio pagado/);
   assert.match(html, /No incluye destinatarios que no respondieron/);
   assert.doesNotMatch(html, /NaN|Infinity/);
 });
 
 test("zero and unavailable or inconsistent totals are never confused", () => {
-  assert.match(render({ total: 0, origins: { campaign: 0, template: 0, imported: 0, other: 0, other_sources: [] } }), /Aún no hay clientes registrados/);
+  assert.match(render({ total: 0, origins: { campaign: 0, template: 0, imported: 0, other: 0, other_sources: [] } }), /Aún no hay leads registrados/);
   for (const value of [undefined, { ...origins, other: 1 }, { ...origins, imported: -1 }, { ...origins, other_sources: [] }]) {
     const html = render({ origins: value });
     assert.match(html, /Desglose no disponible/);
-    assert.doesNotMatch(html, /Ver clientes/);
+    assert.doesNotMatch(html, /Ver leads/);
   }
 });
 

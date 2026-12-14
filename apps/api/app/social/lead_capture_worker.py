@@ -77,14 +77,16 @@ def sweep(db, credentials, account):
                 query["cursor"] = saved["cursor"]
             result = read(credentials, aid, "listInboxConversations", query)
             rows, cursor = page(result, "data", saved["cursor"])
+            identity_changed = False
             for row in rows:
                 if row.get("accountId") != aid or row.get("platform") != account["platform"]:
                     raise ValueError("capture_scope_mismatch")
                 if not capture.remember(db, profile, row):
-                    raise ValueError("capture_identity_changed")
+                    # Preserve the original binding, but do not poison the entire page.
+                    identity_changed = True
             db.execute(
-                "UPDATE crm.lead_capture_scans SET cursor=%s,last_success=now(),last_error=NULL WHERE profile_id=%s AND account_id=%s AND scope=%s",
-                (cursor, profile, aid, scope),
+                "UPDATE crm.lead_capture_scans SET cursor=%s,last_success=now(),last_error=%s WHERE profile_id=%s AND account_id=%s AND scope=%s",
+                (cursor, "capture_identity_changed" if identity_changed else None, profile, aid, scope),
             )
             db.commit()
         except Exception:  # noqa: BLE001 - safe finite diagnostics, no upstream body/PII

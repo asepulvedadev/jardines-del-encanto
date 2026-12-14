@@ -3,21 +3,6 @@ import { test } from "node:test";
 
 const base = process.env.LANDING_BASE_URL ?? "http://127.0.0.1:4317";
 
-test("the Bogotá and Soacha invitation is a standalone full-width section", async () => {
-  const html = await (await fetch(base)).text();
-  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
-  const buyer = main.match(/<section[^>]*class="section container buyer-intro"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.doesNotMatch(buyer, /event-buyer-reminder/);
-  const invitation = main.match(/<section[^>]*id="invitacion-bogota-soacha"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.ok(invitation, "invitation is outside the buyer guide's two-column layout");
-  assert.match(invitation, /<h2[^>]*id="event-buyer-title"/);
-  assert.match(invitation, /Bogotá y Soacha, nos vemos este domingo/);
-  assert.match(invitation, /dateTime="2026-11-29"/i);
-  assert.match(invitation, /Cámara de Comercio de Bogotá en Soacha/);
-  assert.match(invitation, /Consultar el evento por WhatsApp/);
-  assert.match(invitation, /data-soacha-event-contact="true"/);
-});
-
 test("the landing uses the original project logo without desktop or mobile menus", async () => {
   const html = await (await fetch(base)).text();
   const header = html.match(/<header\b[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
@@ -38,8 +23,6 @@ test("the public landing renders the supplied offer and correct WhatsApp destina
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /lang="es-CO"/);
-  assert.doesNotMatch(html, /domingo 22|Domingo 22|2026-11-22/);
-  assert.match(html, /data-event-start="2026-11-29T08:00:00-05:00"/);
   assert.match(html, /13 millones/);
   assert.match(html, /7 × 14/);
   assert.match(html, /24 meses/);
@@ -75,15 +58,16 @@ test("existing infrastructure health contract and security headers remain intact
   assert.equal(page.headers.get("x-content-type-options"), "nosniff");
 });
 
-test("redesigned landing exposes hero film, event countdown and an inline lot explorer", async () => {
+test("the landing keeps the project offer and explorer without an unconfirmed event countdown", async () => {
   const html = await (await fetch(base)).text();
   assert.match(html, /Precio de lanzamiento/);
   assert.match(html, /Quiero mi cupo/);
   assert.match(html, /data-hero-film/);
-  assert.match(html, /data-launch-cycle/);
+  assert.doesNotMatch(html, /data-event-start=|Tiempo restante para la feria/);
   assert.doesNotMatch(html, /Ciclo diario/);
-  assert.doesNotMatch(html, /ACACÍAS, META/);
-  assert.match(html, /aria-label="Tiempo restante para la feria: Domingo 29 de noviembre de 2026, 8:00 a\. m\., hora de Colombia"/);
+  const hero = html.match(/<section[^>]*id="inicio"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.ok(hero);
+  assert.doesNotMatch(hero, /ACACÍAS, META/);
   assert.doesNotMatch(html, /El contador se reinicia|No indica el vencimiento/);
   assert.match(html, /data-plan-explorer/);
   assert.match(html, /<svg[^>]+data-masterplan/);
@@ -100,41 +84,35 @@ test("the landing has a dismissible named cupo form with explicit contact consen
   assert.doesNotMatch(html, /No hay formularios de captación/);
 });
 
-test("the Soacha event follows the hero and distinguishes the venue from the property", async () => {
+test("the Acacías day trip publishes confirmed rates and leaves logistics pending", async () => {
   const html = await (await fetch(base)).text();
   const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
-  assert.match(main, /<\/section><section[^>]*id="encuentro-soacha"/);
-  assert.ok(main.indexOf('id="encuentro-soacha"') < main.indexOf('class="facts-section"'));
-  const event = main.match(/<section[^>]*id="encuentro-soacha"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.match(event, /dateTime="2026-11-29"/i);
-  assert.match(event, /Domingo/);
-  assert.match(event, /Cámara de Comercio de Bogotá en Soacha/);
-  assert.match(event, /Acacías, Meta/);
-  assert.doesNotMatch(event, /entrada gratis|cupos limitados|descuento exclusivo|\d+:\d{2}/i);
-});
-
-test("event calls to action use the existing WhatsApp with an accurate prefilled request", async () => {
-  const html = await (await fetch(base)).text();
-  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
-  const links = [...main.matchAll(/<a\b[^>]*data-soacha-event-contact="true"[^>]*>[\s\S]*?<\/a>/g)];
-  assert.equal(links.length, 3, "event, buyer section and final contact each offer WhatsApp");
-  for (const [anchor] of links) {
-    const url = new URL(anchor.match(/href="([^"]+)"/)[1].replaceAll("&amp;", "&"));
-    assert.equal(url.origin, "https://wa.me");
-    assert.equal(url.pathname, "/573008348478");
-    assert.match(url.searchParams.get("text"), /domingo 29 de noviembre de 2026/);
-    assert.match(url.searchParams.get("text"), /Cámara de Comercio de Bogotá en Soacha/);
-    assert.match(url.searchParams.get("text"), /horario.*dirección exacta/);
-    assert.match(anchor, /target="_blank"/);
-    assert.match(anchor, /rel="noopener noreferrer"/);
+  const event = main.match(/<section[^>]*id="pasadia-acacias"[\s\S]*?<\/section>/)?.[0] ?? "";
+  if (Date.now() >= Date.parse("2026-12-21T00:00:00-05:00")) {
+    assert.equal(event, "");
+    return;
   }
-  assert.match(main, /¿Dónde y cuándo es el encuentro en Soacha\?/);
-  assert.match(main, /¿Cómo puedo coordinar mi asistencia\?/);
-  assert.equal((html.match(/data-lead-capture-trigger/g) ?? []).length, 5);
+  assert.ok(event);
+  assert.ok(main.indexOf('id="pasadia-acacias"') < main.indexOf('class="facts-section"'));
+  assert.match(event, /dateTime="2026-12-20"/i);
+  assert.match(event, /Acacías, Meta/i);
+  assert.match(event, /Con transporte de ida y vuelta/);
+  assert.match(event, /\$80\.000/);
+  assert.match(event, /\$40\.000/);
+  assert.match(event, /cuando estén definidos/);
+  assert.doesNotMatch(event, /Cámara de Comercio|sorteo|\d+:\d{2}/i);
+  const anchor = event.match(/<a\b[^>]*data-pasadia-contact[^>]*>[\s\S]*?<\/a>/)?.[0];
+  assert.ok(anchor);
+  const url = new URL(anchor.match(/href="([^"]+)"/)[1].replaceAll("&amp;", "&"));
+  assert.equal(url.origin, "https://wa.me");
+  assert.equal(url.pathname, "/573008348478");
+  assert.match(url.searchParams.get("text"), /Acacías el 20 de diciembre/);
+  assert.match(anchor, /target="_blank"/);
+  assert.match(anchor, /rel="noopener noreferrer"/);
 });
 
 test("the event reflows, navigates and opens only the intended WhatsApp draft", {
-  skip: !process.env.HERO_PLAYWRIGHT_MODULE,
+  skip: !process.env.HERO_PLAYWRIGHT_MODULE || Date.now() >= Date.parse("2026-12-21T00:00:00-05:00"),
 }, async () => {
   const { chromium } = await import(process.env.HERO_PLAYWRIGHT_MODULE);
   const browser = await chromium.launch({
@@ -169,52 +147,29 @@ test("the event reflows, navigates and opens only the intended WhatsApp draft", 
         assert.ok(size.width >= 88 && size.height > size.width, "original logo retains its portrait proportions");
       }
       await page.locator(".hero-event-link").click();
-      await page.waitForURL("**/#encuentro-soacha");
-      const event = page.locator("#encuentro-soacha");
-      assert.equal(await event.locator("time").getAttribute("datetime"), "2026-11-29");
-      assert.ok((await event.locator("h2").innerText()).includes("Domingo 29"));
-      assert.equal(await event.locator(".event-main-venue").innerText(), "Cámara de Comercio de Bogotá en Soacha");
-      assert.ok((await event.innerText()).includes("BOGOTÁ Y SOACHA"));
-      const contact = event.locator("[data-soacha-event-contact]");
+      await page.waitForURL("**/#pasadia-acacias");
+      const event = page.locator("#pasadia-acacias");
+      assert.equal(await event.locator("time").getAttribute("datetime"), "2026-12-20");
+      assert.match(await event.locator("h2").innerText(), /Visita tu lote/);
+      assert.match(await event.innerText(), /ACACÍAS, META/);
+      const contact = event.locator("[data-pasadia-contact]");
       await contact.focus();
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");
       assert.ok(await contact.evaluate(el => el.matches(":focus-visible")));
       assert.notEqual(await contact.evaluate(el => getComputedStyle(el).outlineStyle), "none");
       if (process.env.EVENT_SCREENSHOT_DIR) {
-        await event.screenshot({ path: `${process.env.EVENT_SCREENSHOT_DIR}/soacha-event-${width}.png` });
+        await event.screenshot({ path: `${process.env.EVENT_SCREENSHOT_DIR}/pasadia-event-${width}.png` });
       }
       const popupPromise = page.waitForEvent("popup");
       await contact.click();
       const popup = await popupPromise;
-      await popup.waitForLoadState("domcontentloaded");
+      await popup.waitForURL("https://wa.me/**");
       const destination = new URL(popup.url());
       assert.equal(destination.hostname, "wa.me");
       assert.equal(destination.pathname, "/573008348478");
-      assert.match(destination.searchParams.get("text"), /domingo 29 de noviembre de 2026/);
+      assert.match(destination.searchParams.get("text"), /Acacías el 20 de diciembre/);
       await popup.close();
-      const invitation = page.locator("#invitacion-bogota-soacha");
-      const invitationBox = await invitation.boundingBox();
-      assert.ok(Math.abs(invitationBox.x) <= 1);
-      assert.ok(Math.abs(invitationBox.width - width) <= 1, `${width}px invitation fills viewport width`);
-      if (width >= 1024) {
-        assert.ok(invitationBox.height >= 1000, "desktop invitation fills viewport height");
-        assert.ok(await invitation.locator("h2").evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 60));
-      } else {
-        assert.ok(invitationBox.height < 1000, "mobile/tablet invitation follows content height");
-      }
-      await invitation.scrollIntoViewIfNeeded();
-      if (process.env.EVENT_SCREENSHOT_DIR) {
-        await invitation.screenshot({ path: `${process.env.EVENT_SCREENSHOT_DIR}/full-invitation-${width}.png` });
-      }
-      const invitationPopupPromise = page.waitForEvent("popup");
-      await invitation.locator("[data-soacha-event-contact]").click();
-      const invitationPopup = await invitationPopupPromise;
-      await invitationPopup.waitForLoadState("domcontentloaded");
-      assert.equal(invitationPopup.url(), destination.href);
-      await invitationPopup.close();
-      await page.locator("summary").filter({ hasText: "¿Cómo puedo coordinar mi asistencia?" }).click();
-      assert.ok(await page.getByText(/Abrir el chat no confirma tu asistencia/).isVisible());
       await page.locator(".hero-actions [data-lead-capture-trigger]").click();
       await page.locator("dialog.lead-capture").waitFor({ state: "visible" });
       assert.equal(await page.locator("dialog[open]").count(), 1);

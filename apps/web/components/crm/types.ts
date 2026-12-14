@@ -36,6 +36,7 @@ export type Contact = {
   cold_lead?: boolean;
   broadcast_tags?: string[];
   lead_origin?: LeadOrigin;
+  fair_campaign?: Exclude<FairCampaign, "all">;
 };
 export type Deal = {
   id: string;
@@ -60,7 +61,13 @@ export type Activity = {
   body: string;
   created_at: string;
 };
+export type LeadPeriod = "all" | "through_nov22" | "from_nov23";
+export type LeadPeriodCounts = Record<LeadPeriod, number>;
+export type FairCampaign = "all" | "soacha_2026" | "kennedy_2026_12_06" | "suba_2026_12_13" | "pasadia_2026_12_20";
+export type FairCampaignCounts = Record<FairCampaign, number>;
 export type WorkspaceData = {
+  fair_campaigns?: FairCampaignCounts;
+  lead_periods?: LeadPeriodCounts;
   lead_origins?: LeadOriginsData;
   broadcast_labels?: { id: string; name: string }[];
   contacts: Contact[];
@@ -88,6 +95,8 @@ export type View =
   | "campaigns"
   | "inbox"
   | "pipeline"
+  | "contracts"
+  | "customers"
   | "contacts"
   | "tasks";
 export const labels: Record<View, string> = {
@@ -99,7 +108,9 @@ export const labels: Record<View, string> = {
   broadcasts: "Envíos masivos",
   inbox: "Inbox",
   pipeline: "Pipeline",
-  contacts: "Clientes",
+  contacts: "Leads",
+  customers: "Clientes",
+  contracts: "Contratos",
   tasks: "Seguimientos",
 };
 export const sourceLabel = (source: Source) =>
@@ -116,7 +127,7 @@ export const shortDate = (date: string) =>
     new Date(`${date}T12:00:00-05:00`),
   );
 export const phoneLabel = (phone: string) =>
-  phone.startsWith("+57") && phone.length === 13
+  !phone ? "Sin celular confirmado" : phone.startsWith("+57") && phone.length === 13
     ? `+57 ${phone.slice(3, 6)} ${phone.slice(6, 9)} ${phone.slice(9)}`
     : phone;
 export const initials = (name: string) =>
@@ -129,16 +140,64 @@ export const initials = (name: string) =>
     .toUpperCase();
 export const errorMessage = (code: string) =>
   ({
+    document_reader_unavailable: "El lector local no está disponible. Puedes diligenciar los datos manualmente.",
+    document_reader_busy: "El lector está ocupado. Espera un momento y vuelve a intentar.",
+    document_reader_timeout: "La lectura tardó demasiado. Prueba una foto más nítida o diligencia los datos manualmente.",
+    document_unreadable: "No pudimos leer este documento. Usa PDF, PNG o JPEG legible, máximo 2 MiB y dos páginas.",
+    receipt_already_recorded: "Este comprobante ya está vinculado a un pago del lote. Revisa el historial antes de registrar otro abono.",
+    payment_receipt_conflict: "No se pudo vincular el comprobante. Actualiza la cartera y revisa si el abono quedó registrado.",
     invalid_credentials: "El usuario o la contraseña no son correctos.",
     login_throttled:
       "Demasiados intentos. Espera 15 minutos antes de volver a intentar.",
     login_busy:
       "Estamos procesando otros accesos. Intenta de nuevo en unos segundos.",
+    customer_not_available: "Este cliente no está disponible para tu cuenta. Actualiza el listado de tus clientes.",
+    customer_not_found: "No se encontró el cliente. Actualiza el directorio.",
+    customer_cancelled: "Este cliente está anulado. Puedes consultar su historial, pero no editarlo ni crearle contratos.",
+    contract_cancelled: "Este contrato está anulado. Puedes consultar y descargar sus documentos, pero no editarlo.",
+    contract_revision_unavailable: "Faltan datos verificados de este contrato. Completa la información necesaria antes de crear una nueva versión.",
+    contact_version_conflict: "La información del cliente cambió en otra sesión. Copia tus cambios y vuelve a abrir la edición antes de guardar.",
+    duplicate_phone: "Este celular ya pertenece a otro contacto. Verifica el número antes de guardar.",
+    sale_price_mismatch: "El precio acordado cambió. Actualiza la cartera antes de completar la financiación.",
+    opening_exceeds_initial: "La inicial acordada no puede ser menor que el total recibido anteriormente.",
     phone_already_exists: "Ya existe un cliente con este celular.",
+    contract_lot_not_verified: "La referencia del lote es ambigua o no se pudo verificar en el plano. Confírmala antes de generar el contrato.",
+    contract_terms_mismatch: "Las condiciones calculadas no coinciden con el acuerdo registrado. Actualiza o completa el acuerdo en Lotes y cartera; no se modificarán pagos ni cuotas automáticamente.",
+    lot_already_assigned:
+      "Esta manzana y lote ya están registrados en una venta. Revisa la asignación antes de continuar.",
+    sale_version_conflict:
+      "La venta cambió en otra sesión. Actualiza la cartera y revisa los saldos antes de volver a guardar.",
+    sale_terms_pending:
+      "Las condiciones de la venta importada están pendientes de confirmación. No se pueden registrar abonos ni editar el acuerdo todavía.",
+    initial_payment_required:
+      "Completa la inicial acordada antes de registrar cuotas de financiación.",
+    sale_terms_locked:
+      "Las condiciones no se pueden cambiar después de registrar pagos o un contrato firmado.",
+    idempotency_conflict:
+      "Esta operación ya fue registrada con otros datos. Actualiza la cartera antes de continuar.",
+    sale_conflict:
+      "Otra operación está modificando la venta. Actualiza y comprueba su estado.",
+    invalid_installment: "Selecciona una cuota de esta venta.",
+    payment_exceeds_balance:
+      "El pago supera el saldo pendiente del concepto seleccionado.",
+    invalid_receipt_payment:
+      "El comprobante debe asociarse a un pago de esta venta.",
+    invalid_document:
+      "Revisa el documento y sus datos. Solo se admiten PDF, PNG o JPEG.",
+    contract_packet_too_large: "El expediente supera 5 MiB. Usa copias más livianas de los documentos y reintenta; no se guardó ningún cambio.",
+    invalid_document_size:
+      "El documento debe tener contenido y pesar máximo 5 MiB.",
+    invalid_document_signature:
+      "El contenido del documento no coincide con su formato PDF, PNG o JPEG.",
+    contact_not_found: "No se encontró el cliente. Actualiza el listado.",
+    sale_not_found: "No se encontró esta venta. Actualiza la cartera.",
+    document_not_found: "No se encontró el documento de esta venta.",
+    request_too_large:
+      "La solicitud supera el tamaño permitido. Reduce su tamaño e inténtalo de nuevo.",
     record_changed:
       "Este registro cambió en otra sesión. Copia tus cambios y recarga la página antes de volver a guardar.",
     invalid_input:
-      "Revisa los datos. El nombre, celular y medio deben ser válidos.",
+      "Revisa los datos ingresados y completa los campos requeridos.",
     invalid_csrf:
       "Tu sesión cambió. Recarga la página antes de volver a guardar.",
     invalid_origin: "No se pudo validar el origen de la solicitud.",

@@ -12,18 +12,16 @@ from ..control import service as control
 from ..crm.database import connect
 from ..crm.models import ContactInput
 from ..crm.services import capture_contact
+from ..fair_campaign import ENDS_AT, GREETING
 from . import config, media, whatsapp_agent, whatsapp_audio, workflow
+from .pasadia_knowledge import PRIVATE_INVITATION, campaign_active
 from .tiktok_conversation import GenerationUnavailable
 
-SCRIPT = (
-    "Hola, soy Sara, asistente comercial del proyecto Jardines del Encanto, ubicado en "
-    "Acacías, Meta. Es un gusto saludarte. A continuación te enviaré nuestra página web y "
-    "el enlace a nuestro grupo de WhatsApp para que conozcas más del proyecto y de nuestra "
-    "feria inmobiliaria del domingo veintinueve de noviembre."
-)
+SCRIPT = GREETING
+REGISTRATION_BUTTON = "¿Cómo puedo registrarme para asegurar mi asistencia?"
 WEBSITE = "https://jardinesdelencanto.site/"
 DAILY_WELCOME_LIMIT = 1000
-WELCOME_UNTIL = datetime(2026, 11, 30, 5, tzinfo=UTC)  # End of fair date, Bogotá.
+WELCOME_UNTIL = ENDS_AT
 FIELDS = re.compile(
     r"(?P<label>full name|nombre completo|phone number|n[uú]mero de (?:tel[eé]fono|celular)|"
     r"celular|tel[eé]fono|city|ciudad|email|¿[^:\n]{1,120}\?)\s*:\s*",
@@ -57,8 +55,59 @@ def opted_out(text):
     )
 
 
+def acknowledgment(text):
+    """Only whole acknowledgments; never consume a question, refusal or a request."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 120:
+        return False
+    if text.strip() in {"👍", "🙏", "😊"}:
+        return True
+    value = re.sub(r"[^a-z0-9\s]", " ", folded(text))
+    return bool(
+        re.fullmatch(
+            r"(?:(?:ok|okay|okey|gracias|muchas gracias|mil gracias|perfecto|listo|entendido|de acuerdo|muy amable)\s*)+",
+            value.strip(),
+        )
+    )
+
+
+def registration_request(text):
+    return " ".join(folded(text).strip(" ¿?!.").split()) in {
+        "como puedo registrarme para asegurar mi asistencia", "como puedo registrarme",
+        "como me registro", "quiero registrarme", "quiero inscribirme",
+    }
+
+
+def ask_registration_now(row):
+    return (
+        row["platform"] in {"whatsapp", "facebook"}
+        and row["state"] == "pending" and row["welcome_required"]
+        and not row["asked"] and not row["question_receipt"]
+        and not row["audio_receipt"] and not row["contact_id"]
+        and registration_request(row["source"]["text"])
+    )
+
+
+def registration_prompt(row):
+    details = row["details"]
+    if row["contact_id"]:
+        if campaign_active():
+            return PRIVATE_INVITATION
+        return "Ya tenemos tus datos de contacto. ¿Quieres que te comparta cómo llegar a la feria?"
+    if details.get("name") and details.get("phone"):
+        return "Ya tengo tu nombre y celular. ¿Me confirmas que son correctos para registrarte? Responde Confirmo o escribe los datos corregidos."
+    missing = "tu nombre completo y tu número de celular"
+    if details.get("name"):
+        missing = "tu número de celular"
+    elif details.get("phone"):
+        missing = "tu nombre completo"
+    event = "el pasadía en Acacías" if campaign_active() else "la feria de Suba"
+    return f"Puedes registrarte aquí mismo para {event}. Envíame {missing} por este chat, por favor."
+
+
 def valid_name(value):
     value = " ".join(str(value or "").split())
+    if acknowledgment(value) or registration_request(value):
+        return None
     if not 3 <= len(value) <= 120 or not all(c.isalpha() or c in " .'-" for c in value):
         return None
     if len(value.split()) < 2 or folded(value) in {
@@ -370,7 +419,7 @@ def _enqueue(db, payload, profile_id, *, earliest):
         not cfg
         or not cfg["enabled"]
         or cfg["profile_id"] != profile_id
-        or datetime.now(UTC) >= WELCOME_UNTIL
+        or (datetime.now(UTC) >= WELCOME_UNTIL and not campaign_active())
     ):
         return False
     if cfg["accounts"].get(event["account_id"]) != event["platform"]:
@@ -388,19 +437,6 @@ def _enqueue(db, payload, profile_id, *, earliest):
     if not max(cfg["enabled_at"], earliest) < sent <= datetime.now(UTC):
         return True
     key = (profile_id, event["account_id"], event["conversation_id"])
-    # A completed thread falls back without retaining the enrollment lock while
-    # acquiring the public-worker lock; final sends still recheck durable consent.
-    completed = db.execute(
-        "SELECT state,contact_id FROM crm.social_onboarding WHERE profile_id=%s AND account_id=%s AND conversation_id=%s",
-        key,
-    ).fetchone()
-    if (
-        completed
-        and completed["state"] == "completed"
-        and completed["contact_id"]
-        and event["platform"] != "tiktok"
-    ):
-        return event["platform"] == "facebook"
     # Serialize participant claims across distinct conversations, including STOP.
     db.execute("SELECT pg_advisory_xact_lock(9142041)")
     old = db.execute(
@@ -424,8 +460,6 @@ def _enqueue(db, payload, profile_id, *, earliest):
         )
     if old:
         if suppressed or old["suppressed"]:
-            return True
-        if old["state"] == "completed" and old["contact_id"] and event["platform"] != "tiktok":
             return True
     elif (
         db.execute(
@@ -499,7 +533,7 @@ def guard_scope(db, row):
             db, (row["profile_id"], row["account_id"], row["platform"], row["participant_id"])
         )
         or row["config_version"] != cfg["version"]
-        or datetime.now(UTC) >= WELCOME_UNTIL
+        or (datetime.now(UTC) >= WELCOME_UNTIL and not campaign_active())
         or cfg["profile_id"] != row["profile_id"]
         or cfg["accounts"].get(row["account_id"]) != row["platform"]
         or not db.execute(
@@ -542,7 +576,11 @@ def cached_audio(db):
     provider = whatsapp_audio._provider(db)
     if settings(db)["voice"] != provider:
         raise HTTPException(409, "welcome_voice_changed")
-    key = workflow._digest({"script": SCRIPT, **provider})
+    script = (
+        "Hola, soy Sara, asistente comercial de Jardines del Encanto. " + PRIVATE_INVITATION
+        if campaign_active() else SCRIPT
+    )
+    key = workflow._digest({"script": script, **provider})
     audio = db.execute("SELECT * FROM crm.social_welcome_audio WHERE hash=%s", (key,)).fetchone()
     if audio:
         if audio["state"] != "ready":
@@ -563,7 +601,7 @@ def cached_audio(db):
             "revision": provider["revision"],
             "operation": "tts",
             "arguments": {
-                "text": SCRIPT,
+                "text": script,
                 "voice_id": provider["voice_id"],
                 "model_id": provider["model_id"],
             },
@@ -618,6 +656,15 @@ def tick():
                 db.commit()
             guard(db, row)
             source = check(row)
+            if source["sender"].get("registration_request") and row["source"]["text"] == "[Unsupported message]":
+                # The isolated reader verified the exact ad question for this signed ID.
+                row["source"] = {**row["source"], "text": REGISTRATION_BUTTON}
+                db.execute("UPDATE crm.social_onboarding SET source=%s WHERE id=%s",
+                           (Jsonb(row["source"]), row["id"]))
+                if incoming:
+                    incoming["source"] = row["source"]
+                    db.execute("UPDATE crm.social_onboarding_inputs SET source=%s WHERE id=%s",
+                               (Jsonb(row["source"]), incoming["id"]))
             if not row["contact_id"] or (
                 row["registration_first"] and not row["identity_confirmed"]
             ):
@@ -683,13 +730,43 @@ def tick():
                             (record["id"], deal["id"], row["id"]),
                         )
                         row.update(contact_id=record["id"], deal_id=deal["id"])
+            first_input = None
             if incoming:
+                first_input = db.execute(
+                    "SELECT id FROM crm.social_onboarding_inputs WHERE onboarding_id=%s ORDER BY created_at,id LIMIT 1",
+                    (row["id"],),
+                ).fetchone()["id"]
+            if (incoming and incoming["id"] != first_input
+                    and row["platform"] in {"facebook", "whatsapp"}
+                    and row["source"]["text"] == REGISTRATION_BUTTON
+                    and row["question_receipt"].get("status") == "accepted"
+                    and incoming["created_at"] - row["created_at"] < timedelta(minutes=2)):
+                db.execute("UPDATE crm.social_onboarding_inputs SET processed=true WHERE id=%s",
+                           (incoming["id"],))
+                incoming = None
+            if incoming and (
+                row["platform"] == "tiktok"
+                or incoming["id"] == first_input
+                or row["state"] in {"unknown", "blocked"}
+            ):
                 db.execute(
                     "UPDATE crm.social_onboarding_inputs SET processed=true WHERE id=%s",
                     (incoming["id"],),
                 )
             db.commit()  # Real identity capture never waits for a media delivery.
             if row["state"] in {"unknown", "blocked"}:
+                if (
+                    row["platform"] in {"whatsapp", "facebook"}
+                    and incoming
+                    and incoming["id"] != first_input
+                    and row["error"] in {"welcome_not_confirmed", "interrupted"}
+                ):
+                    # Answer a NEW message, never replay the uncertain welcome or
+                    # clear its receipts. Fresh source/consent checks still apply.
+                    from . import followup_audio
+
+                    followup_audio.respond(db, row, incoming)
+                    return
                 if not (
                     row["platform"] == "tiktok"
                     and incoming
@@ -714,6 +791,8 @@ def tick():
                     )
                     db.commit()
                     return
+            elif ask_registration_now(row):
+                phase = "question"
             elif row["registration_first"]:
                 if row["welcome_required"] and row["audio_receipt"].get("status") != "accepted":
                     phase = "audio"
@@ -726,6 +805,14 @@ def tick():
                 else:
                     phase = None
                 if phase is None:
+                    from . import followup_audio
+
+                    followup_audio.respond(db, row, incoming)
+                    if incoming:
+                        db.execute(
+                            "UPDATE crm.social_onboarding_inputs SET processed=true WHERE id=%s",
+                            (incoming["id"],),
+                        )
                     db.execute(
                         "UPDATE crm.social_onboarding SET state=%s WHERE id=%s",
                         (
@@ -745,6 +832,14 @@ def tick():
                 phase = "group"
             else:
                 if row["contact_id"] or row["asked"]:
+                    from . import followup_audio
+
+                    followup_audio.respond(db, row, incoming)
+                    if incoming:
+                        db.execute(
+                            "UPDATE crm.social_onboarding_inputs SET processed=true WHERE id=%s",
+                            (incoming["id"],),
+                        )
                     db.execute(
                         "UPDATE crm.social_onboarding SET state=%s WHERE id=%s",
                         ("completed" if row["contact_id"] else "waiting", row["id"]),
@@ -786,7 +881,7 @@ def tick():
                 "audio": "audio_accepted",
                 "website": "website_accepted",
                 "group": "completed" if row["contact_id"] else "waiting",
-                "question": "waiting",
+                "question": "pending" if ask_registration_now(row) else "waiting",
                 "introduction": "introduction_accepted" if row["contact_id"] else "waiting",
                 "confirmation": "confirmation_accepted",
             }[phase]

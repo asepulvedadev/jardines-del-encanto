@@ -56,10 +56,31 @@ def generate(db, row, phase):
         "website_sent": row["website_receipt"].get("status") == "accepted",
         "group_sent": row["group_receipt"].get("status") == "accepted",
     }
+    if phase == "introduction":
+        identity = row["details"]
+        if row["contact_id"] and row["identity_confirmed"]:
+            request = "No vuelvas a pedir su nombre ni su celular; ya está registrado. "
+        elif not identity.get("name") and not identity.get("phone"):
+            request = "Pide su nombre completo y número de celular para registrarle y continuar. "
+        elif not identity.get("phone"):
+            request = "Pide solo su número de celular; ya compartió su nombre. "
+        elif not identity.get("name"):
+            request = "Pide solo su nombre completo; ya compartió su celular. "
+        else:
+            request = "Pide confirmar el nombre y celular disponibles, sin solicitarlos de nuevo. "
+        opening = (
+            "En esta primera respuesta, saluda brevemente como Sara, asistente virtual comercial "
+            "de Jardines del Encanto. " + request
+            + "Prioriza esta solicitud antes de responder consultas comerciales; no envíes enlaces "
+            "ni un discurso de ventas. No inventes datos ni uses el alias de TikTok como nombre. "
+        )
+    else:
+        opening = "Contesta primero la pregunta del cliente; "
     policy = (
-        "Canal TikTok; solo texto, sin notas de voz ni herramientas. Responde como Sara, "
-        "asistente virtual comercial, usando el conocimiento publicado. Contesta primero la "
-        "pregunta del cliente; no repitas saludos, formularios ni preguntas ya resueltas. "
+        opening
+        + "Canal TikTok; solo texto, sin notas de voz ni herramientas. Responde como Sara, "
+        "asistente virtual comercial, usando el conocimiento publicado. "
+        "No repitas saludos, formularios ni preguntas ya resueltas. "
         "Máximo una pregunta breve. Estado verificado por la aplicación: "
         + json.dumps(facts, ensure_ascii=False, separators=(",", ":"))
         + ". Si falta identidad pide solo el dato pendiente de forma natural. Si hay nombre y "
@@ -104,7 +125,7 @@ def generate(db, row, phase):
                 {"role": "assistant", "content": input_row["tiktok_replies"][step]["text"][:2000]}
             )
     messages = [*messages[-7:], {"role": "user", "content": row["source"]["text"][:2000]}]
-    payload = bounded_payload(messages, instructions, published["knowledge"])
+    payload = bounded_payload(messages, instructions, profile.runtime_knowledge(published["knowledge"]))
     db.commit()  # Do not hold row/control locks across model latency.
     try:
         result = bridge.request("/public-reply", payload, timeout=48)

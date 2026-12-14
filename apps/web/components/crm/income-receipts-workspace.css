@@ -1,0 +1,186 @@
+.income-receipts .advisor-sidebar nav,
+.income-receipts-results {
+  display: grid;
+  gap: 8px;
+}
+
+.income-receipts .advisor-sidebar nav .crm-button {
+  justify-content: flex-start;
+}
+
+.income-receipts-layout,
+.income-receipts-results {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.income-receipts-results {
+  grid-area: results;
+}
+
+.income-receipts-form-panel {
+  grid-area: form;
+}
+
+.income-receipts-layout {
+  grid-template-areas: "form" "results";
+}
+
+.income-receipts .advisor-customers {
+  min-width: 0;
+}
+
+.income-receipts h2,
+.income-receipts-help {
+  margin: 0 0 12px;
+}
+
+.income-receipts-help,
+.income-receipts-details dt,
+.income-receipts-row small {
+  color: #526056;
+  font-size: 14px;
+}
+
+.income-receipts-fields,
+.income-receipts-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.income-receipts-fields label {
+  display: block;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.income-receipts-fields label small {
+  font-weight: 400;
+}
+
+.income-receipts-fields :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid #7b897e;
+  border-radius: 8px;
+  background: #fff;
+  color: #062619;
+  font: inherit;
+  font-weight: 400;
+}
+
+.income-receipts-fields textarea {
+  resize: vertical;
+}
+
+.income-receipts-fields select:focus-visible {
+  outline: 2px solid #507010;
+  outline-offset: 3px;
+}
+
+.income-receipts-fields :disabled {
+  background: #f1f3ef;
+}
+
+.income-receipts-wide {
+  grid-column: 1 / -1;
+}
+
+.income-receipts-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.income-receipts-status,
+.income-receipts-notice,
+.income-receipts-error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.income-receipts-status,
+.income-receipts-notice {
+  background: #eef3e8;
+}
+
+.income-receipts-status {
+  display: inline-block;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.income-receipts-error {
+  background: #fdebed;
+  color: #a62b35;
+}
+
+.income-receipts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.income-receipts-actions .crm-button {
+  white-space: normal;
+  text-align: center;
+}
+
+.income-receipts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.income-receipts-list li + li {
+  border-top: 1px solid #d9e1d5;
+}
+
+.income-receipts-row {
+  display: grid;
+  width: 100%;
+  gap: 2px;
+  padding: 12px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #062619;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.income-receipts-row:hover {
+  background: #eef3e8;
+}
+
+@media (min-width: 1120px) {
+  .income-receipts-layout {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    grid-template-areas: "form results";
+  }
+}
+
+@media (max-width: 500px) {
+  .income-receipts-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1023px) {
+  .income-receipts .advisor-sidebar nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}

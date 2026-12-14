@@ -374,3 +374,61 @@ def test_poll_cursor_survives_failure_and_restart(intake, monkeypatch):
     capture.tick()
     assert ("active", "page-2") in seen
     assert intake[0].get("/crm/workspace").json()["counts"]["contacts"] == 1
+
+
+@pytest.mark.parametrize(
+    "fair_date", ["22 de Noviembre", "29 de Noviembre", "6 de Diciembre", "06 de Diciembre"]
+)
+def test_facebook_current_fair_forms_are_project_scoped(fair_date):
+    row = conversation(FB, "facebook", "user-1")
+    text = FORM.replace("22 de Noviembre", fair_date)
+    incoming = message(text, accountId=FB, platform="facebook", senderId="user-1")
+    result = capture.extract(row, [incoming])
+    assert result["scope_match"] is True
+    assert result["name"] == "Ana Prueba"
+    assert result["phone"] == "+573001234567"
+    foreign = {**incoming, "message": "Casanova Campestre\n" + text}
+    assert capture.extract(row, [foreign])["foreign_project"] is True
+    assert capture.extract(row, [foreign])["scope_match"] is False
+
+
+def test_facebook_unrecognized_fair_form_remains_unconfirmed():
+    row = conversation(FB, "facebook", "user-1")
+    incoming = message(
+        FORM.replace("22 de Noviembre", "20 de Septiembre"),
+        accountId=FB,
+        platform="facebook",
+        senderId="user-1",
+    )
+    assert capture.extract(row, [incoming])["scope_match"] is False
+
+
+def test_changed_participant_does_not_stall_other_conversations(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.social import lead_capture_worker as worker
+
+    bad = conversation()
+    good = {**conversation(), "id": "thread-2"}
+    observed, queries = [], []
+
+    def execute(sql, args=()):
+        queries.append((sql, args))
+        return SimpleNamespace(fetchone=lambda: {"cursor": "older"})
+
+    db = SimpleNamespace(execute=execute, commit=lambda: None, rollback=lambda: None)
+    monkeypatch.setattr(worker, "scopes", lambda _: [("active:all", {"status": "active"})])
+    monkeypatch.setattr(
+        worker, "read", lambda *args: {"data": [bad, good], "pagination": {"hasMore": False}}
+    )
+
+    def remember(db, profile, row):
+        observed.append(row["id"])
+        return None if row["id"] == bad["id"] else {"id": good["id"]}
+
+    monkeypatch.setattr(capture, "remember", remember)
+    worker.sweep(db, {"profile_id": PROFILE}, {"id": WA, "platform": "whatsapp"})
+    assert observed == ["thread-1", "thread-2"]
+    updates = [args for sql, args in queries if "UPDATE crm.lead_capture_scans" in sql]
+    assert len(updates) == 1
+    assert updates[0][:2] == (None, "capture_identity_changed")

@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -11,6 +12,7 @@ from psycopg.types.json import Jsonb
 from ..campaigns import reviews
 from ..control import service as control
 from ..crm.database import connect
+from ..crm.services import FAIR_MATCHES, LEAD_MATCH
 from . import config, lead_capture_worker, whatsapp_agent, workflow
 
 ZONE = ZoneInfo("America/Bogota")
@@ -170,34 +172,52 @@ def origin(db, contact_id, source):
     return "Otros / sin confirmar"
 
 
-def counts(db, cutoff):
+def counts(db, cutoff, fair="all"):
     day = cutoff.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
     row = db.execute(
-        """WITH categorized AS (
+        f"""WITH categorized AS (
        SELECT c.created_at,CASE WHEN c.source='whatsapp' THEN 'whatsapp'
        WHEN c.source='social_campaign' AND (
         EXISTS(SELECT 1 FROM crm.social_onboarding s WHERE s.contact_id=c.id AND s.platform='facebook') OR
         EXISTS(SELECT 1 FROM crm.lead_capture_threads s WHERE s.contact_id=c.id AND s.platform='facebook' AND s.status='registered'))
-       THEN 'facebook' ELSE 'other' END AS channel FROM crm.contacts c WHERE c.created_at<%s)
+       THEN 'facebook'
+       WHEN c.source='social_campaign' AND EXISTS(
+         SELECT 1 FROM crm.social_onboarding s WHERE s.contact_id=c.id AND s.platform='tiktok')
+       THEN 'tiktok' ELSE 'other' END AS channel FROM crm.contacts c
+       WHERE c.created_at<%s AND {LEAD_MATCH} AND {FAIR_MATCHES[fair]})
        SELECT count(*) AS total,
        count(*) FILTER(WHERE channel='whatsapp') AS whatsapp,
        count(*) FILTER(WHERE channel='facebook') AS facebook,
+       count(*) FILTER(WHERE channel='tiktok') AS tiktok,
        count(*) FILTER(WHERE channel='other') AS other,
        count(*) FILTER(WHERE created_at>=%s) AS today,
        count(*) FILTER(WHERE created_at>=%s AND channel='whatsapp') AS today_whatsapp,
        count(*) FILTER(WHERE created_at>=%s AND channel='facebook') AS today_facebook,
+       count(*) FILTER(WHERE created_at>=%s AND channel='tiktok') AS today_tiktok,
        count(*) FILTER(WHERE created_at>=%s AND channel='other') AS today_other,
        count(*) FILTER(WHERE created_at>=%s) AS hour FROM categorized""",
-        (cutoff, day, day, day, day, cutoff - timedelta(hours=1)),
+        (cutoff, day, day, day, day, day, cutoff - timedelta(hours=1)),
     ).fetchone()
     return dict(row)
+
+
+def tiktok_chats(db, cutoff):
+    day = cutoff.astimezone(ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+    return dict(db.execute(
+        """SELECT count(DISTINCT s.conversation_id) FILTER (WHERE s.created_at >= %s) AS tiktok_chats_today,
+                  count(DISTINCT s.conversation_id) FILTER (WHERE s.created_at >= %s) AS tiktok_chats_hour
+           FROM crm.social_onboarding s JOIN crm.tiktok_intake_config t
+             ON t.singleton AND t.enabled AND s.account_id=t.account_id AND s.profile_id=t.profile_id
+           WHERE s.platform='tiktok' AND s.created_at < %s""",
+        (day, cutoff - timedelta(hours=1), cutoff),
+    ).fetchone())
 
 
 def schedule(db, value):
     cfg = db.execute(
         "SELECT * FROM crm.lead_notice_config WHERE singleton AND enabled FOR UPDATE"
     ).fetchone()
-    if not cfg:
+    if not cfg or (cfg["report_starts_at"] and value < cfg["report_starts_at"]):
         return
     due = []
     daily_cutoff = None
@@ -220,10 +240,15 @@ def schedule(db, value):
         )
     for kind, cutoff in due:
         key = f"{cfg['epoch']}:{kind}:{cutoff.isoformat()}"
+        payload = counts(db, cutoff, fair=cfg["report_fair"])
+        if cfg["report_fair"] != "all":
+            payload["fair_campaign"] = cfg["report_fair"]
+            payload["soacha_total"] = counts(db, cutoff, fair="soacha_2026")["total"]
+        payload.update(tiktok_chats(db, cutoff))
         saved = db.execute(
             """INSERT INTO crm.lead_notice_events(id,epoch,kind,cutoff,payload)
             VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
-            (key, cfg["epoch"], kind, cutoff, Jsonb(counts(db, cutoff))),
+            (key, cfg["epoch"], kind, cutoff, Jsonb(payload)),
         ).fetchone()
         if saved:
             for recipient in cfg["recipients"]:
@@ -237,7 +262,16 @@ def schedule(db, value):
 def content(event):
     p = event["payload"]
     if event["kind"] == "lead":
-        params = [p["name"], p["phone"], p["origin"]]
+        source = p["origin"]
+        fair_label = {
+            "soacha_2026": "Feria Soacha",
+            "kennedy_2026_12_06": "Feria Kennedy",
+            "suba_2026_12_13": "Feria Suba",
+            "pasadia_2026_12_20": "Pasadía Acacías",
+        }.get(p.get("fair_campaign"))
+        if fair_label:
+            source += " · " + fair_label
+        params = [p["name"], p["phone"], source]
         body = LEAD_BODY
     else:
         label = (
@@ -245,8 +279,26 @@ def content(event):
             + " "
             + event["cutoff"].astimezone(ZONE).strftime("%d/%m/%Y %H:%M")
         )
+        if p.get("fair_campaign") == "kennedy_2026_12_06":
+            label = (
+                "Feria Kennedy · "
+                + label
+                + f" · Soacha: {p['soacha_total']} leads históricos aparte"
+            )
+        elif p.get("fair_campaign") == "suba_2026_12_13":
+            label = "Feria Suba · " + label
+        elif p.get("fair_campaign") == "soacha_2026":
+            label = "Feria Soacha · " + label
+        elif p.get("fair_campaign") == "pasadia_2026_12_20":
+            label = "Pasadía Acacías · " + label
         total = f"WhatsApp: {p['whatsapp']}, Facebook: {p['facebook']}, otros/sin confirmar: {p['other']}"
         daily = f"WhatsApp: {p['today_whatsapp']}, Facebook: {p['today_facebook']}, otros/sin confirmar: {p['today_other']}"
+        if "tiktok" in p:
+            total += f", TikTok: {p['tiktok']}"
+            daily += f", TikTok: {p['today_tiktok']}"
+        if "tiktok_chats_today" in p:
+            daily += (f". Chats nuevos de TikTok hoy: {p['tiktok_chats_today']}"
+                      f", última hora: {p['tiktok_chats_hour']} (no se suman a los leads)")
         params, body = (
             [label, str(p["total"]), total, str(p["today"]), daily, str(p["hour"])],
             REPORT_BODY,
@@ -289,6 +341,34 @@ def read_thread(credentials, row):
     return thread
 
 
+# Only the internal dispatcher uses this short-lived, account-scoped catalog.
+_catalog = None
+
+
+def _fetch_catalog(credentials, account_id):
+    # Keep the shared response byte cap and validate each entry before matching.
+    data = workflow._request(credentials, "templates", account_id=account_id)
+    if data.get("success") is not True:
+        raise HTTPException(502, "zernio_templates_unavailable")
+    return workflow._list(data, "templates", limit=500)
+
+
+def _notice_templates(credentials, account_id):
+    global _catalog
+    key = (workflow._digest(credentials), account_id)
+    if _catalog and _catalog[0] == key and monotonic() < _catalog[1]:
+        if _catalog[2] is None:
+            raise HTTPException(503, "notice_catalog_backoff")
+        return _catalog[2]
+    try:
+        templates = _fetch_catalog(credentials, account_id)
+    except HTTPException as error:
+        _catalog = (key, monotonic() + 180, None)
+        raise HTTPException(503, "notice_catalog_backoff") from error
+    _catalog = (key, monotonic() + 60, templates)
+    return templates
+
+
 def prepare(credentials, row, event):
     body, params = content(event)
     thread = read_thread(credentials, row)
@@ -303,7 +383,7 @@ def prepare(credentials, row, event):
     expected = LEAD_BODY if event["kind"] == "lead" else REPORT_BODY
     templates = [
         t
-        for t in workflow._templates(credentials, row["account_id"])
+        for t in _notice_templates(credentials, row["account_id"])
         if t.get("name") == name and t.get("language") == "es_CO"
     ]
     if len(templates) != 1:
@@ -400,6 +480,19 @@ def tick():
                     ).fetchone()
                     if event["epoch"] != cfg["epoch"]:
                         raise HTTPException(409, "notice_authorization_revoked")
+                    if event["kind"] == "lead":
+                        contact = db.execute(
+                            f"SELECT c.fair_campaign FROM crm.contacts c WHERE c.id=%s AND {LEAD_MATCH}",
+                            (event["contact_id"],),
+                        ).fetchone()
+                        if not contact:
+                            db.execute(
+                                "UPDATE crm.lead_notice_deliveries SET state='cancelled',error='notice_contact_is_customer',finished_at=now() WHERE id=%s AND state='pending'",
+                                (row["id"],),
+                            )
+                            db.commit()
+                            continue
+                        event["payload"]["fair_campaign"] = contact["fair_campaign"]
                     if event["kind"] == "lead" and "origin" not in event["payload"]:
                         event["payload"]["origin"] = origin(
                             db, event["contact_id"], event["payload"]["source"]
@@ -457,6 +550,7 @@ def tick():
                     in {
                         "notice_authorization_revoked",
                         "notice_template_pending",
+                        "notice_catalog_backoff",
                         "notice_template_changed",
                         "notice_recipient_scope",
                         "notice_account_unverified",
@@ -465,8 +559,8 @@ def tick():
                     else "notice_unavailable"
                 )
                 db.execute(
-                    "UPDATE crm.lead_notice_deliveries SET state=%s,error=%s,next_attempt=now()+interval '60 seconds' WHERE id=%s",
-                    (state, safe, row["id"]),
+                    "UPDATE crm.lead_notice_deliveries SET state=%s,error=%s,next_attempt=now()+(%s * interval '1 second') WHERE id=%s",
+                    (state, safe, 180 if safe == "notice_catalog_backoff" else 60, row["id"]),
                 )
                 db.commit()
             finally:
@@ -556,7 +650,7 @@ def submit_templates():
 def status():
     with connect() as db:
         cfg = db.execute(
-            "SELECT enabled,activated_at,next_hour,next_daily,worker_last_tick FROM crm.lead_notice_config WHERE singleton"
+            "SELECT enabled,activated_at,next_hour,next_daily,worker_last_tick,report_fair,report_starts_at FROM crm.lead_notice_config WHERE singleton"
         ).fetchone()
         rows = db.execute(
             "SELECT state,error,count(*) AS count FROM crm.lead_notice_deliveries GROUP BY state,error"

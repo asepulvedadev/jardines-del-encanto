@@ -1,0 +1,28 @@
+.pasadia-workspace { max-width: 72rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); color: #062619; }
+.pasadia-workspace * { box-sizing: border-box; }
+.pasadia-workspace a { color: #507010; }
+.pasadia-workspace h1 { margin: .35rem 0; font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.12; }
+.pasadia-workspace header p { margin: .45rem 0; color: #526056; }
+.pasadia-kicker { font-size: .75rem; font-weight: 700; letter-spacing: .13em; color: #507010; margin: 1.4rem 0 .25rem; }
+.pasadia-workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1.5rem; }
+.pasadia-panel { padding: 1.35rem; border: 1px solid #d9e1d5; border-radius: 12px; background: #fff; }
+.pasadia-panel h2 { font-size: 1.25rem; margin: 0 0 1rem; }
+.pasadia-panel label { display: grid; gap: .32rem; margin-top: .82rem; font-size: .93rem; }
+.pasadia-panel input { width: 100%; min-height: 43px; color: #062619; border: 1px solid #7b897e; border-radius: 6px; padding: .5rem .65rem; background: #fff; }
+.pasadia-workspace :is(button, a, input):focus-visible { outline: 2px solid #507010; outline-offset: 3px; }
+.pasadia-panel fieldset { margin: 1rem 0 0; padding: 0; border: 0; }
+.pasadia-panel legend { font-weight: 700; }
+.pasadia-panel button { min-height: 43px; padding: .5rem .9rem; border: 0; border-radius: 6px; background: #062619; color: #fff; cursor: pointer; }
+.pasadia-panel button:disabled { cursor: not-allowed; opacity: .6; }
+.pasadia-total { display: flex; justify-content: space-between; gap: .7rem; padding: .75rem; background: #eef3e8; margin: 1rem 0; }
+.pasadia-attendees { padding: 0; margin: 0; list-style: none; max-height: 30rem; overflow: auto; }
+.pasadia-attendees li, .pasadia-ticket dl div { display: flex; align-items: center; justify-content: space-between; gap: .6rem; border-top: 1px solid #d9e1d5; padding: .7rem 0; }
+.pasadia-ticket { max-width: 36rem; margin-top: 1rem; }
+.pasadia-ticket dd { margin: 0; text-align: right; }
+.pasadia-workspace [role="alert"] { color: #8a1f16; }
+@media (max-width: 720px) { .pasadia-workspace-grid { grid-template-columns: 1fr; } }
+@media print {
+  .pasadia-workspace { padding: 0; }
+  .pasadia-no-print { display: none !important; }
+  .pasadia-ticket { border-radius: 0; max-width: none; margin: 0; }
+}

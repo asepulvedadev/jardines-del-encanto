@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { crmSession } from "../../lib/crm-server";
+import { contractAdvisorSession } from "../../lib/contract-advisor-server";
 import { LoginForm } from "../../components/crm/login-form";
 import "../crm/crm.css";
 
@@ -10,6 +11,8 @@ export const metadata = {
 };
 
 export default async function LoginPage() {
+  const advisor = await contractAdvisorSession();
+  if (advisor?.user.role === "contracts_advisor") redirect("/contratos");
   const session = await crmSession();
   if (session) redirect("/crm");
   return (

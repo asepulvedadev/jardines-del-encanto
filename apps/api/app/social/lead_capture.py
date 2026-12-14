@@ -108,7 +108,11 @@ def extract(row, messages, complete=True):
                 result["scope_match"], scope_decided = True, True
             elif "casanova" in lower:
                 result["foreign_project"], scope_decided = True, True
-            elif "22 de noviembre" in lower and "full name:" in lower and "phone number:" in lower:
+            elif (
+                re.search(r"\b(?:(?:22|29) de noviembre|0?6 de diciembre)\b", lower)
+                and "full name:" in lower
+                and "phone number:" in lower
+            ):
                 result["scope_match"], scope_decided = True, True
         found_name = re.search(
             r"Full name:[ \t]*([^\n]+?)(?=[ \t]*(?:Phone number:|City:|¿)|\r?\n|$)",

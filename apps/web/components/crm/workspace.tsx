@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "./icon";
 import { AnalyticsPanel } from "./analytics-panel";
+import { ContractMetricsPanel } from "./contract-metrics-panel";
+import { LeadPeriods } from "./lead-periods";
+import { FairCampaigns } from "./fair-campaigns";
 import { LeadOrigins } from "./lead-origins";
 import { VoiceWorkspace } from "./voice-workspace";
 import { WorkflowPanel } from "./workflow-panel";
@@ -13,6 +16,11 @@ import { BroadcastPanel } from "./broadcast-panel";
 import { CampaignPanel } from "./campaign-panel";
 import { SaraPanel } from "./sara-panel";
 import { SettingsModal } from "./settings-modal";
+import { ClientsPanel } from "./clients-panel";
+import { ContractsPanel } from "./contracts-panel";
+import { SalesPanel } from "./sales-panel";
+import "./sales.css";
+import "./income-receipts-nav.css";
 import { Empty, StageSelect, TaskRow } from "./workspace-parts";
 import {
   errorMessage,
@@ -27,6 +35,8 @@ import {
   today,
   type Activity,
   type Contact,
+  type LeadPeriod,
+  type FairCampaign,
   type Deal,
   type Source,
   type Stage,
@@ -40,6 +50,8 @@ const navigation = [
   ["sara", "message"],
   ["pipeline", "board"],
   ["contacts", "people"],
+  ["customers", "task"],
+  ["contracts", "document"],
   ["tasks", "task"],
   ["voice", "microphone"],
   ["workflows", "connections"],
@@ -64,18 +76,27 @@ export function Workspace({
   const [workflowDirty, setWorkflowDirty] = useState(false);
   const [inboxDirty, setInboxDirty] = useState(false);
   const [campaignDirty, setCampaignDirty] = useState(false);
+  const [contractsDirty, setContractsDirty] = useState(false);
+  const [contractsBusy, setContractsBusy] = useState(false);
   const [settingsTab, setSettingsTab] = useState<
     "social" | "connections" | "customizations"
   >("social");
   const [socialCallback, setSocialCallback] = useState(false);
   const [query, setQuery] = useState("");
   const [broadcastFilter, setBroadcastFilter] = useState("");
+  const [leadPeriod, setLeadPeriod] = useState<LeadPeriod>("all");
+  const [fairCampaign, setFairCampaign] = useState<FairCampaign>("all");
   const [list, setList] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [customerContext, setCustomerContext] = useState<{ contact_id: string; deal: Deal | null; tasks: Task[] } | null>(null);
+  const [contextLoading, setContextLoading] = useState(false);
+  const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [selection, setSelection] = useState<string | null>(null);
+  const [clientTab, setClientTab] = useState<"activity" | "sales">("activity");
+  const [salesOpened, setSalesOpened] = useState(false);
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(
     null,
   );
@@ -90,8 +111,9 @@ export function Workspace({
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const selected = data.contacts.find((contact) => contact.id === selection);
-  const selectedDeal = data.deals.find((deal) => deal.contact_id === selection);
+  const selected = view === "customers" && selectedContact?.id === selection ? selectedContact : data.contacts.find((contact) => contact.id === selection) ?? (selectedContact?.id === selection ? selectedContact : undefined);
+  const selectedDeal = customerContext?.contact_id === selection ? customerContext.deal : data.deals.find((deal) => deal.contact_id === selection);
+  const drawerTasks = view === "customers" ? (customerContext?.contact_id === selection ? customerContext.tasks : []) : data.tasks;
   const contactsById = useMemo(
     () => new Map(data.contacts.map((contact) => [contact.id, contact])),
     [data.contacts],
@@ -134,15 +156,30 @@ export function Workspace({
     [csrf, router],
   );
 
+  useEffect(() => {
+    if (!selection || view !== "customers") return;
+    let active = true;
+    setContextLoading(true);
+    request<{ contact_id: string; deal: Deal | null; tasks: Task[] }>(`customers/${selection}/context`)
+      .then((value) => { if (active) setCustomerContext(value); })
+      .catch((cause) => { if (active) setError(cause.message); })
+      .finally(() => { if (active) setContextLoading(false); });
+    return () => { active = false; };
+  }, [selection, view, data, request]);
+
   const refresh = useCallback(async () => {
     setData(
       await request<WorkspaceData>(
-        broadcastFilter ? "broadcasts/filter" : "workspace",
-        broadcastFilter ? "POST" : "GET",
-        broadcastFilter ? leadCohortFilter(broadcastFilter) : undefined,
+        broadcastFilter || leadPeriod !== "all" || fairCampaign !== "all" ? "broadcasts/filter" : "workspace",
+        broadcastFilter || leadPeriod !== "all" || fairCampaign !== "all" ? "POST" : "GET",
+        broadcastFilter || leadPeriod !== "all" || fairCampaign !== "all" ? { ...(broadcastFilter ? leadCohortFilter(broadcastFilter) : {}), period: leadPeriod, fair: fairCampaign } : undefined,
       ),
     );
-  }, [request, broadcastFilter]);
+  }, [request, broadcastFilter, leadPeriod, fairCampaign]);
+  const refreshCustomer = useCallback(async (contact?: Contact) => {
+    if (contact) setSelectedContact((current) => current?.id === contact.id ? contact : current);
+    await refresh();
+  }, [refresh]);
   async function filterBroadcast(value: string) {
     if (busy.current) return false;
     busy.current = true;
@@ -151,9 +188,9 @@ export function Workspace({
     try {
       setData(
         await request<WorkspaceData>(
-          value ? "broadcasts/filter" : "workspace",
-          value ? "POST" : "GET",
-          value ? leadCohortFilter(value) : undefined,
+          value || leadPeriod !== "all" || fairCampaign !== "all" ? "broadcasts/filter" : "workspace",
+          value || leadPeriod !== "all" || fairCampaign !== "all" ? "POST" : "GET",
+          value || leadPeriod !== "all" || fairCampaign !== "all" ? { ...(value ? leadCohortFilter(value) : {}), period: leadPeriod, fair: fairCampaign } : undefined,
         ),
       );
       setBroadcastFilter(value);
@@ -161,6 +198,44 @@ export function Workspace({
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo filtrar.");
       return false;
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  async function filterPeriod(value: LeadPeriod) {
+    if (busy.current || value === leadPeriod) return;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const next = await request<WorkspaceData>("broadcasts/filter", "POST", {
+        ...(broadcastFilter ? leadCohortFilter(broadcastFilter) : {}), period: value, fair: fairCampaign,
+      });
+      setData(next);
+      setLeadPeriod(value);
+      setQuery("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo cambiar el período. Conservamos la selección anterior.");
+    } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  async function filterFair(value: FairCampaign) {
+    if (busy.current || value === fairCampaign) return;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const next = await request<WorkspaceData>("broadcasts/filter", "POST", {
+        ...(broadcastFilter ? leadCohortFilter(broadcastFilter) : {}), period: leadPeriod, fair: value,
+      });
+      setData(next);
+      setFairCampaign(value);
+      setQuery("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo cambiar la campaña. Conservamos la selección anterior.");
     } finally {
       busy.current = false;
       setPending(false);
@@ -221,6 +296,10 @@ export function Workspace({
 
   function openContact(contact: Contact) {
     setSelection(contact.id);
+    setSelectedContact(contact);
+    setCustomerContext(null);
+    setClientTab(view === "customers" ? "sales" : "activity");
+    setSalesOpened(view === "customers");
     setError("");
     setTimeline([]);
     drawer.current?.showModal();
@@ -265,15 +344,20 @@ export function Workspace({
     };
     const edit =
       contactEditor && contactEditor !== "new" ? contactEditor : null;
+    let savedContact: Contact | undefined;
     await mutate(
-      () =>
-        request(
+      async () => {
+        savedContact = await request<Contact>(
           edit ? `contacts/${edit.id}` : "contacts",
           edit ? "PATCH" : "POST",
           edit ? { ...payload, version: edit.version } : payload,
-        ),
-      edit ? "Cliente actualizado." : "Cliente creado en la etapa Nuevo.",
-      () => contactDialog.current?.close(),
+        );
+      },
+      edit ? "Contacto actualizado." : "Contacto guardado. Registra su lote para incluirlo en Clientes.",
+      () => {
+        contactDialog.current?.close();
+        if (view === "customers" && savedContact) openContact(savedContact);
+      },
     );
   }
   async function saveTask(event: React.SubmitEvent<HTMLFormElement>) {
@@ -294,7 +378,7 @@ export function Workspace({
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
-    if (!selectedDeal) return;
+    if (!selectedDeal) { setError("No se pudo cargar el seguimiento del contacto. Cierra la ficha y vuelve a abrirla."); return; }
     await mutate(
       () =>
         request(`deals/${selectedDeal.id}/notes`, "POST", {
@@ -305,7 +389,9 @@ export function Workspace({
     );
   }
   async function changeView(next: View) {
-    if (busy.current) return;
+    if (busy.current || (view === "contracts" && contractsBusy)) return;
+    if (view === "contracts" && next !== view && contractsDirty &&
+        !window.confirm("Hay un contrato sin guardar. ¿Descartarlo y salir?")) return;
     if (
       view === "inbox" &&
       next !== view &&
@@ -347,6 +433,9 @@ export function Workspace({
     requestAnimationFrame(() => heading.current?.focus());
   }
   async function logout() {
+    if (view === "contracts" && contractsBusy) return;
+    if (view === "contracts" && contractsDirty &&
+        !window.confirm("Hay un contrato sin guardar. ¿Descartarlo y cerrar sesión?")) return;
     if (
       view === "inbox" &&
       inboxDirty &&
@@ -417,6 +506,7 @@ export function Workspace({
               key={key}
               className={view === key ? "is-active" : ""}
               aria-current={view === key ? "page" : undefined}
+              disabled={view === "contracts" && contractsBusy}
               onClick={() => changeView(key)}
             >
               <Icon name={icon} />
@@ -426,7 +516,31 @@ export function Workspace({
               )}
             </button>
           ))}
+          {user.role === "admin" && (
+            <a
+              className="crm-receipts-nav"
+              href="/recibos"
+              onClick={(event) => {
+                if (
+                  busy.current ||
+                  (view === "contracts" && contractsBusy) ||
+                  ((view === "contracts" && contractsDirty) ||
+                    (view === "inbox" && inboxDirty) ||
+                    (view === "campaigns" && campaignDirty) ||
+                    (view === "workflows" && workflowDirty)) &&
+                    !window.confirm("Hay cambios sin guardar. ¿Descartarlos y abrir Recibos?")
+                ) event.preventDefault();
+              }}
+            >
+              <Icon name="document" />
+              <span>Recibos de ingreso</span>
+            </a>
+          )}
         </nav>
+        <a href="/crm/pasadia" className="crm-settings-link">
+          <Icon name="calendar" />
+          <span>Pasadía Acacías</span>
+        </a>
         <div className="crm-sidebar-bottom">
           <button
             className="crm-settings-link"
@@ -507,7 +621,11 @@ export function Workspace({
                               : view === "pipeline"
                                 ? "Una vista clara de cada conversación y su siguiente paso."
                                 : view === "contacts"
-                                  ? "Solo lo importante: nombre, celular y de dónde llega cada cliente."
+                                  ? "Prospectos, contactos y origen de cada oportunidad."
+                                  : view === "contracts"
+                                    ? "De la cédula al contrato, en cuatro pasos sencillos."
+                                  : view === "customers"
+                                    ? "Clientes con lotes, contratos, pagos y cuotas."
                                   : "Que ninguna conversación se quede sin un siguiente paso."}
                   </p>
                 </div>
@@ -545,7 +663,9 @@ export function Workspace({
             view !== "voice" &&
             view !== "campaigns" &&
             view !== "broadcasts" &&
-            view !== "inbox" && (
+            view !== "inbox" &&
+            view !== "customers" &&
+            view !== "contracts" && (
               <p className="crm-limit-note">
                 Esta vista muestra hasta 500 registros por sección. Los totales
                 incluyen todos los registros. Se requiere paginación antes de
@@ -588,11 +708,17 @@ export function Workspace({
                 setSettingsOpen(true);
               }}
             />
+          ) : view === "contracts" ? (
+            <ContractsPanel request={request} onCreated={refreshCustomer} onCustomers={() => void changeView("customers")} onDirtyChange={setContractsDirty} onBusyChange={setContractsBusy} />
+          ) : view === "customers" ? (
+            <ClientsPanel request={request} onOpen={openContact} onCreate={() => editContact("new")} onChanged={refreshCustomer} revision={data} />
           ) : view === "overview" ? (
             <>
+              <FairCampaigns counts={data.fair_campaigns} selected={fairCampaign} pending={pending} onSelect={(value) => void filterFair(value)} />
+              <LeadPeriods counts={data.lead_periods} selected={leadPeriod} pending={pending} onSelect={(value) => void filterPeriod(value)} />
               <div className="crm-stat-strip">
                 <div>
-                  <span>Clientes registrados</span>
+                  <span>Leads registrados</span>
                   <strong>{data.counts.contacts}</strong>
                 </div>
                 <div>
@@ -618,6 +744,7 @@ export function Workspace({
                   });
                 }}
               />
+              <ContractMetricsPanel onOpen={() => void changeView("contracts")} />
               <div className="crm-overview-grid">
                 <AnalyticsPanel />
                 <section className="crm-panel crm-pipeline-summary">
@@ -725,7 +852,7 @@ export function Workspace({
                   )}
                   {view === "contacts" && (
                     <span className="crm-subtle">
-                      {filteredContacts.length} clientes
+                      {filteredContacts.length} leads
                     </span>
                   )}
                   {view === "tasks" && (
@@ -746,6 +873,7 @@ export function Workspace({
                   )}
                 </div>
               </div>
+              {(view === "pipeline" || view === "contacts") && <><FairCampaigns counts={data.fair_campaigns} selected={fairCampaign} pending={pending} onSelect={(value) => void filterFair(value)} /><LeadPeriods counts={data.lead_periods} selected={leadPeriod} pending={pending} onSelect={(value) => void filterPeriod(value)} /></>}
               {(view === "pipeline" || view === "contacts") && (
                 <label className="crm-broadcast-filter">
                   Origen o etiqueta
@@ -758,8 +886,12 @@ export function Workspace({
                   >
                     <option value="">Todos los leads</option>
                     <option value="campaign">Campañas y redes</option>
-                    <option value="template">Respuestas a templates · WhatsApp</option>
-                    <option value="imported">Base importada · Sin respuesta a templates</option>
+                    <option value="template">
+                      Respuestas a templates · WhatsApp
+                    </option>
+                    <option value="imported">
+                      Base importada · Sin respuesta a templates
+                    </option>
                     <option value="other">Otros orígenes</option>
                     <option value="cold">
                       Historial de importaciones (todos)
@@ -869,23 +1001,30 @@ export function Workspace({
                                         {phoneLabel(contact.phone)}
                                       </span>
                                       <span className="crm-source-tag">
-                                        {contact.lead_origin ? leadOriginLabels[contact.lead_origin] : contact.template_lead ? "Template · WhatsApp" : sourceLabel(contact.source)}
+                                        {contact.lead_origin
+                                          ? leadOriginLabels[
+                                              contact.lead_origin
+                                            ]
+                                          : contact.template_lead
+                                            ? "Template · WhatsApp"
+                                            : sourceLabel(contact.source)}
                                       </span>
                                       {contact.cold_lead && (
                                         <span className="crm-cold-tag">
                                           Importado por CSV
                                         </span>
                                       )}
-                                      {[...(contact.template_tags ?? []), ...(contact.broadcast_tags ?? [])].map(
-                                        (tag) => (
-                                          <span
-                                            className="crm-cold-tag"
-                                            key={tag}
-                                          >
-                                            {tag}
-                                          </span>
-                                        ),
-                                      )}
+                                      {[
+                                        ...(contact.template_tags ?? []),
+                                        ...(contact.broadcast_tags ?? []),
+                                      ].map((tag) => (
+                                        <span
+                                          className="crm-cold-tag"
+                                          key={tag}
+                                        >
+                                          {tag}
+                                        </span>
+                                      ))}
                                     </button>
                                     <div className="crm-card-bottom">
                                       <span
@@ -929,7 +1068,7 @@ export function Workspace({
                     <div
                       className="crm-table-scroll"
                       role="region"
-                      aria-label="Listado de clientes, desplazamiento horizontal"
+                      aria-label="Listado de leads, desplazamiento horizontal"
                       tabIndex={0}
                     >
                       <table className="crm-table">
@@ -963,20 +1102,27 @@ export function Workspace({
                                   </button>
                                 </td>
                                 <td>
-                                  <a href={`tel:${contact.phone}`}>
+                                  {contact.phone ? (<a href={`tel:${contact.phone}`}>
                                     {phoneLabel(contact.phone)}
-                                  </a>
+                                  </a>) : <span>{phoneLabel(contact.phone)}</span>}
                                 </td>
                                 <td>
                                   <span className="crm-source-tag">
-                                    {contact.lead_origin ? leadOriginLabels[contact.lead_origin] : contact.template_lead ? "Template · WhatsApp" : sourceLabel(contact.source)}
+                                    {contact.lead_origin
+                                      ? leadOriginLabels[contact.lead_origin]
+                                      : contact.template_lead
+                                        ? "Template · WhatsApp"
+                                        : sourceLabel(contact.source)}
                                   </span>
                                   {contact.cold_lead && (
                                     <span className="crm-cold-tag">
                                       Importado por CSV
                                     </span>
                                   )}
-                                  {[...(contact.template_tags ?? []), ...(contact.broadcast_tags ?? [])].map((tag) => (
+                                  {[
+                                    ...(contact.template_tags ?? []),
+                                    ...(contact.broadcast_tags ?? []),
+                                  ].map((tag) => (
                                     <span className="crm-cold-tag" key={tag}>
                                       {tag}
                                     </span>
@@ -1019,7 +1165,7 @@ export function Workspace({
                     >
                       {query
                         ? "Prueba con otro nombre, celular o medio de origen."
-                        : "Solo necesitas nombre, celular y medio de origen para registrar un cliente."}
+                        : "Solo necesitas nombre, celular y medio de origen para registrar un lead."}
                     </Empty>
                   )}
                 </section>
@@ -1139,7 +1285,7 @@ export function Workspace({
               required
               maxLength={32}
               placeholder="300 123 4567"
-              defaultValue={contactEditor === "new" ? "" : contactEditor.phone}
+              defaultValue={contactEditor === "new" ? "" : (contactEditor.phone ?? "")}
             />
             <label htmlFor="contact-source">Medio de origen</label>
             <select
@@ -1173,7 +1319,7 @@ export function Workspace({
                 Cancelar
               </button>
               <button className="crm-button" type="submit" disabled={pending}>
-                {contactEditor === "new" ? "Crear cliente" : "Guardar cambios"}
+                {contactEditor === "new" ? "Guardar contacto" : "Guardar cambios"}
               </button>
             </div>
             <span className="crm-form-status" role="status">
@@ -1221,6 +1367,7 @@ export function Workspace({
               <option value="" disabled>
                 Selecciona un cliente
               </option>
+              {selectedContact && !contactsById.has(selectedContact.id) && <option value={selectedContact.id}>{selectedContact.name}</option>}
               {data.contacts.map((contact) => (
                 <option value={contact.id} key={contact.id}>
                   {contact.name}
@@ -1272,10 +1419,11 @@ export function Workspace({
       </dialog>
       <dialog
         ref={drawer}
-        className="crm-drawer"
+        className={`crm-drawer${clientTab === "sales" ? " crm-drawer-sales" : ""}`}
         aria-labelledby="client-detail-title"
         onClose={() => {
           setSelection(null);
+          setSelectedContact(null);
           setError("");
         }}
       >
@@ -1301,11 +1449,11 @@ export function Workspace({
                 <strong>{selected.registration_code}</strong>
               </p>
             )}
-            <a href={`tel:${selected.phone}`} className="crm-detail-phone">
+            {selected.phone ? (<a href={`tel:${selected.phone}`} className="crm-detail-phone">
               {phoneLabel(selected.phone)}
-            </a>
+            </a>) : <p className="crm-detail-phone">{phoneLabel(selected.phone)}</p>}
             <div className="crm-detail-actions">
-              <a
+              {selected.phone && (<a
                 className="crm-button crm-secondary"
                 href={`https://wa.me/${selected.phone.slice(1)}`}
                 target="_blank"
@@ -1313,27 +1461,40 @@ export function Workspace({
               >
                 <Icon name="message" size={16} />
                 WhatsApp<span className="crm-sr-only"> en otra pestaña</span>
-              </a>
-              <button
+              </a>)}
+              {view !== "customers" && <button
                 className="crm-button crm-secondary"
                 onClick={() => editContact(selected)}
               >
                 Editar cliente
-              </button>
+              </button>}
             </div>
             <dl className="crm-detail-facts">
               <div>
                 <dt>Origen registrado</dt>
                 <dd>{sourceLabel(selected.source)}</dd>
               </div>
-              {selected.lead_origin && <div>
-                <dt>Grupo en dashboard</dt>
-                <dd>{leadOriginLabels[selected.lead_origin]}</dd>
+              {selected.lead_origin && (
+                <div>
+                  <dt>Grupo en dashboard</dt>
+                  <dd>{leadOriginLabels[selected.lead_origin]}</dd>
+                </div>
+              )}
+              {selected.fair_campaign && <div>
+                <dt>Campaña de captación</dt>
+                <dd>{{
+                  soacha_2026: "Feria Soacha · Hasta el 29 de noviembre",
+                  kennedy_2026_12_06: "Feria Kennedy · 6 de diciembre de 2026",
+                  suba_2026_12_13: "Feria Suba · 13 de diciembre de 2026",
+                  pasadia_2026_12_20: "Pasadía Acacías · 20 de diciembre de 2026",
+                }[selected.fair_campaign]}</dd>
               </div>}
-              {!!selected.template_tags?.length && <div>
-                <dt>Envío vinculado</dt>
-                <dd>{selected.template_tags.join(", ")}</dd>
-              </div>}
+              {!!selected.template_tags?.length && (
+                <div>
+                  <dt>Envío vinculado</dt>
+                  <dd>{selected.template_tags.join(", ")}</dd>
+                </div>
+              )}
               <div>
                 <dt>Etapa</dt>
                 <dd>
@@ -1353,86 +1514,164 @@ export function Workspace({
                 {error}
               </p>
             )}
-            <section className="crm-detail-section">
-              <div className="crm-panel-heading">
-                <h3>Próximos pasos</h3>
-                <button
-                  className="crm-inline-link"
-                  onClick={() => openTask(selected.id)}
-                >
-                  <Icon name="plus" size={15} />
-                  Agregar
-                </button>
-              </div>
-              {data.tasks
-                .filter((task) => task.contact_id === selected.id)
-                .map((task) => (
-                  <TaskRow
-                    contact={contactsById.get(task.contact_id)}
-                    day={day}
-                    pending={pending}
-                    onToggle={toggleTask}
-                    onOpen={openContact}
-                    key={task.id}
-                    task={task}
-                  />
-                ))}
-              {!data.tasks.some((task) => task.contact_id === selected.id) && (
-                <p className="crm-subtle">
-                  Aún no hay seguimientos para este cliente.
-                </p>
-              )}
-            </section>
-            <section className="crm-detail-section">
-              <h3>Notas de la conversación</h3>
-              <form onSubmit={saveNote} className="crm-note-form">
-                <label htmlFor="client-note" className="crm-sr-only">
-                  Nueva nota
-                </label>
-                <textarea
-                  id="client-note"
-                  disabled={pending}
-                  name="body"
-                  required
-                  maxLength={2000}
-                  rows={3}
-                  placeholder="Lo que necesitas recordar…"
+            <div
+              className="crm-client-tabs"
+              role="tablist"
+              aria-label="Información del cliente"
+              onKeyDown={(event) => {
+                if (
+                  !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                    event.key,
+                  )
+                )
+                  return;
+                event.preventDefault();
+                const next =
+                  event.key === "Home"
+                    ? "activity"
+                    : event.key === "End"
+                      ? "sales"
+                      : clientTab === "activity"
+                        ? "sales"
+                        : "activity";
+                setClientTab(next);
+                if (next === "sales") setSalesOpened(true);
+                event.currentTarget
+                  .querySelector<HTMLButtonElement>(`#client-${next}-tab`)
+                  ?.focus();
+              }}
+            >
+              <button
+                type="button"
+                role="tab"
+                id="client-activity-tab"
+                aria-selected={clientTab === "activity"}
+                tabIndex={clientTab === "activity" ? 0 : -1}
+                aria-controls="client-activity-panel"
+                onClick={() => setClientTab("activity")}
+              >
+                Seguimiento
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="client-sales-tab"
+                aria-selected={clientTab === "sales"}
+                tabIndex={clientTab === "sales" ? 0 : -1}
+                aria-controls="client-sales-panel"
+                onClick={() => {
+                  setClientTab("sales");
+                  setSalesOpened(true);
+                }}
+              >
+                Ventas y cartera
+              </button>
+            </div>
+            <div
+              role="tabpanel"
+              id="client-sales-panel"
+              aria-labelledby="client-sales-tab"
+              hidden={clientTab !== "sales"}
+            >
+              {salesOpened && (
+                <SalesPanel
+                  key={selected.id}
+                  contactId={selected.id}
+                  request={request}
+                  onChanged={refresh}
                 />
-                <button
-                  className="crm-button crm-secondary"
-                  type="submit"
-                  disabled={pending}
-                >
-                  Guardar nota
-                </button>
-              </form>
-            </section>
-            <section className="crm-detail-section">
-              <h3>Actividad</h3>
-              {timelineLoading ? (
-                <p role="status" className="crm-subtle">
-                  Cargando actividad…
-                </p>
-              ) : (
-                <ol className="crm-activity-feed">
-                  {timeline.map((item) => (
-                    <li key={item.id}>
-                      <span className="crm-activity-mark" />
-                      <div>
-                        <p>{item.body}</p>
-                        <time dateTime={item.created_at}>
-                          {new Date(item.created_at).toLocaleString("es-CO", {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                            timeZone: "America/Bogota",
-                          })}
-                        </time>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
               )}
-            </section>
+            </div>
+            <div
+              role="tabpanel"
+              id="client-activity-panel"
+              aria-labelledby="client-activity-tab"
+              hidden={clientTab !== "activity"}
+            >
+              {contextLoading && <p role="status">Cargando seguimiento del cliente…</p>}
+              <section className="crm-detail-section">
+                <div className="crm-panel-heading">
+                  <h3>Próximos pasos</h3>
+                  <button
+                    className="crm-inline-link"
+                    onClick={() => openTask(selected.id)}
+                  >
+                    <Icon name="plus" size={15} />
+                    Agregar
+                  </button>
+                </div>
+                {drawerTasks
+                  .filter((task) => task.contact_id === selected.id)
+                  .map((task) => (
+                    <TaskRow
+                      contact={selected}
+                      day={day}
+                      pending={pending}
+                      onToggle={toggleTask}
+                      onOpen={openContact}
+                      key={task.id}
+                      task={task}
+                    />
+                  ))}
+                {!contextLoading && !drawerTasks.some(
+                  (task) => task.contact_id === selected.id,
+                ) && (
+                  <p className="crm-subtle">
+                    Aún no hay seguimientos para este cliente.
+                  </p>
+                )}
+              </section>
+              <section className="crm-detail-section">
+                <h3>Notas de la conversación</h3>
+                <form onSubmit={saveNote} className="crm-note-form">
+                  <label htmlFor="client-note" className="crm-sr-only">
+                    Nueva nota
+                  </label>
+                  <textarea
+                    id="client-note"
+                    disabled={pending}
+                    name="body"
+                    required
+                    maxLength={2000}
+                    rows={3}
+                    placeholder="Lo que necesitas recordar…"
+                  />
+                  <button
+                    className="crm-button crm-secondary"
+                    type="submit"
+                    disabled={pending}
+                  >
+                    Guardar nota
+                  </button>
+                </form>
+              </section>
+              <section className="crm-detail-section">
+                <h3>Actividad</h3>
+                {timelineLoading ? (
+                  <p role="status" className="crm-subtle">
+                    Cargando actividad…
+                  </p>
+                ) : (
+                  <ol className="crm-activity-feed">
+                    {timeline.map((item) => (
+                      <li key={item.id}>
+                        <span className="crm-activity-mark" />
+                        <div>
+                          <p>{item.body}</p>
+                          <time dateTime={item.created_at}>
+                            {new Date(item.created_at).toLocaleString("es-CO", {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                              timeZone: "America/Bogota",
+                            })}
+                          </time>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+            </div>
           </div>
         )}
       </dialog>

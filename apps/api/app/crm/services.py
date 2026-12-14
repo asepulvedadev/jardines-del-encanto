@@ -21,6 +21,21 @@ ORIGIN_CASE = (
 )
 
 STAGES = {"new": "Nuevo", "contacted": "Contactado", "won": "Ganado"}
+LEAD_MATCH = "NOT EXISTS (SELECT 1 FROM crm.sales owned WHERE owned.contact_id=c.id)"
+# November 22 is inclusive in Colombia: UTC boundary is November 23 at 05:00.
+LEAD_PERIOD_CUTOFF = "TIMESTAMPTZ '2026-11-23 00:00:00-05:00'"
+LEAD_PERIOD_MATCHES = {
+    "all": "TRUE",
+    "through_nov22": f"c.created_at < {LEAD_PERIOD_CUTOFF}",
+    "from_nov23": f"c.created_at >= {LEAD_PERIOD_CUTOFF}",
+}
+FAIR_MATCHES = {
+    "all": "TRUE",
+    "soacha_2026": "c.fair_campaign='soacha_2026'",
+    "kennedy_2026_12_06": "c.fair_campaign='kennedy_2026_12_06'",
+    "suba_2026_12_13": "c.fair_campaign='suba_2026_12_13'",
+    "pasadia_2026_12_20": "c.fair_campaign='pasadia_2026_12_20'",
+}
 
 
 def activity(db, deal_id, actor_id, kind, body):
@@ -45,7 +60,11 @@ def updated_or_conflict(db, record, table, record_id):
 
 def workspace(db, admin, broadcast_filter=None):
     # A consistent snapshot avoids mixing counts and rows from concurrent writes.
-    filters, params = [], []
+    period = getattr(broadcast_filter, "period", "all")
+    fair = getattr(broadcast_filter, "fair", "all")
+    fair_scope = LEAD_MATCH + " AND " + FAIR_MATCHES[fair]
+    scope = fair_scope + " AND " + LEAD_PERIOD_MATCHES[period]
+    filters, params = [scope], []
     if broadcast_filter and broadcast_filter.campaign_id:
         filters.append(
             "EXISTS (SELECT 1 FROM crm.whatsapp_broadcast_recipients m WHERE m.contact_id=c.id AND m.campaign_id=%s)"
@@ -78,25 +97,30 @@ def workspace(db, admin, broadcast_filter=None):
             "SELECT * FROM crm.deals ORDER BY created_at DESC, id LIMIT 501"
         ).fetchall()
     tasks = db.execute(
-        "SELECT * FROM crm.tasks ORDER BY completed, due_date, id LIMIT 501"
+        "SELECT t.* FROM crm.tasks t JOIN crm.contacts c ON c.id=t.contact_id WHERE "
+        + scope
+        + " ORDER BY t.completed,t.due_date,t.id LIMIT 501"
     ).fetchall()
     activities = db.execute(
-        "SELECT * FROM crm.activities ORDER BY created_at DESC, id LIMIT 100"
+        "SELECT a.* FROM crm.activities a JOIN crm.deals d ON d.id=a.deal_id "
+        "JOIN crm.contacts c ON c.id=d.contact_id WHERE "
+        + scope
+        + " ORDER BY a.created_at DESC,a.id LIMIT 100"
     ).fetchall()
     counts = db.execute(
-        f"""SELECT (SELECT count(*) FROM crm.contacts) AS contacts,
-           (SELECT count(*) FROM crm.whatsapp_cold_leads) AS cold_leads,
-           (SELECT count(*) FROM crm.contacts c WHERE {CAMPAIGN_MATCH}) AS campaign_leads,
-           (SELECT count(*) FROM crm.contacts c WHERE {TEMPLATE_MATCH}) AS template_leads,
-           (SELECT count(*) FROM crm.deals WHERE stage IN ('new','contacted')) AS active,
-           (SELECT count(*) FROM crm.deals WHERE stage = 'won') AS won,
-           (SELECT count(*) FROM crm.tasks WHERE NOT completed) AS pending,
-           (SELECT count(*) FROM crm.tasks WHERE NOT completed
-            AND due_date < (now() AT TIME ZONE 'America/Bogota')::date) AS overdue"""
+        f"""SELECT (SELECT count(*) FROM crm.contacts c WHERE {scope}) AS contacts,
+           (SELECT count(*) FROM crm.whatsapp_cold_leads w JOIN crm.contacts c ON c.id=w.contact_id WHERE {scope}) AS cold_leads,
+           (SELECT count(*) FROM crm.contacts c WHERE {scope} AND {CAMPAIGN_MATCH}) AS campaign_leads,
+           (SELECT count(*) FROM crm.contacts c WHERE {scope} AND {TEMPLATE_MATCH}) AS template_leads,
+           (SELECT count(*) FROM crm.deals d JOIN crm.contacts c ON c.id=d.contact_id WHERE {scope} AND d.stage IN ('new','contacted')) AS active,
+           (SELECT count(*) FROM crm.deals d JOIN crm.contacts c ON c.id=d.contact_id WHERE {scope} AND d.stage='won') AS won,
+           (SELECT count(*) FROM crm.tasks t JOIN crm.contacts c ON c.id=t.contact_id WHERE {scope} AND NOT t.completed) AS pending,
+           (SELECT count(*) FROM crm.tasks t JOIN crm.contacts c ON c.id=t.contact_id WHERE {scope} AND NOT t.completed
+            AND t.due_date < (now() AT TIME ZONE 'America/Bogota')::date) AS overdue"""
     ).fetchone()
     origin_rows = db.execute(
         f"SELECT {ORIGIN_CASE} AS origin, c.source, count(*) AS count "
-        "FROM crm.contacts c GROUP BY origin,c.source ORDER BY c.source"
+        f"FROM crm.contacts c WHERE {scope} GROUP BY origin,c.source ORDER BY c.source"
     ).fetchall()
     origins = dict.fromkeys(ORIGIN_MATCHES, 0)
     other_sources = []
@@ -104,12 +128,30 @@ def workspace(db, admin, broadcast_filter=None):
         origins[row["origin"]] += row["count"]
         if row["origin"] == "other":
             other_sources.append({"source": row["source"], "count": row["count"]})
+    periods = db.execute(
+        f"SELECT count(*) AS all, "
+        f"count(*) FILTER (WHERE {LEAD_PERIOD_MATCHES['through_nov22']}) AS through_nov22, "
+        f"count(*) FILTER (WHERE {LEAD_PERIOD_MATCHES['from_nov23']}) AS from_nov23 "
+        f"FROM crm.contacts c WHERE {fair_scope}"
+    ).fetchone()
+    fairs = db.execute(
+        f"SELECT count(*) AS all, "
+        f"count(*) FILTER (WHERE {FAIR_MATCHES['soacha_2026']}) AS soacha_2026, "
+        f"count(*) FILTER (WHERE {FAIR_MATCHES['kennedy_2026_12_06']}) AS kennedy_2026_12_06, "
+        f"count(*) FILTER (WHERE {FAIR_MATCHES['suba_2026_12_13']}) AS suba_2026_12_13, "
+        f"count(*) FILTER (WHERE {FAIR_MATCHES['pasadia_2026_12_20']}) AS pasadia_2026_12_20 "
+        f"FROM crm.contacts c WHERE {LEAD_MATCH}"
+    ).fetchone()
     return {
+        "fair_campaigns": fairs,
+        "lead_periods": periods,
         "lead_origins": {**origins, "other_sources": other_sources},
         "broadcast_labels": db.execute(
             "SELECT id,name FROM crm.whatsapp_broadcasts ORDER BY created_at DESC,id LIMIT 100"
         ).fetchall(),
-        "contacts": contacts[:500],
+        # Imported ownership records may have no verified phone. Keep the existing
+        # display contract as a string, without manufacturing a contact number.
+        "contacts": [{**contact, "phone": contact["phone"] or ""} for contact in contacts[:500]],
         "deals": deals[:500],
         "tasks": tasks[:500],
         "activities": activities,
@@ -136,16 +178,18 @@ def create_contact(db, data, admin, record_activity=activity):
     return record
 
 
-def capture_contact(db, data):
+def capture_contact(db, data, *, include_created=False):
     """Conflict-safe intake shared by public forms and authenticated social events.
 
     Existing identity, source and pipeline stage remain administrator-owned.
+    include_created opts into a third, atomically determined insertion flag.
     """
     record = db.execute(
         "INSERT INTO crm.contacts(name,phone,source) VALUES(%s,%s,%s) "
         "ON CONFLICT(phone) DO NOTHING RETURNING id",
         (data.name, data.phone, data.source),
     ).fetchone()
+    created = record is not None
     if not record:
         record = db.execute(
             "SELECT id FROM crm.contacts WHERE phone=%s FOR UPDATE", (data.phone,)
@@ -157,6 +201,8 @@ def capture_contact(db, data):
         (record["id"],),
     )
     deal = db.execute("SELECT id FROM crm.deals WHERE contact_id=%s", (record["id"],)).fetchone()
+    if include_created:
+        return record, deal, created
     return record, deal
 
 

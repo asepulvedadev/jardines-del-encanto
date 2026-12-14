@@ -1,0 +1,13 @@
+.pasadia-event { background: #eef3e8; padding-block: clamp(3rem, 8vw, 7rem); }
+.hero-event-link { display: inline-flex; gap: .45rem; color: #507010; font-weight: 700; margin-top: .75rem; }
+.pasadia-event-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); align-items: center; gap: clamp(2rem, 6vw, 5rem); }
+.pasadia-event h2 { font-size: clamp(2.35rem, 5vw, 4.45rem); line-height: 1.04; letter-spacing: -.06em; max-width: 15ch; margin-block: .4rem 1rem; }
+.pasadia-event p:not(.eyebrow) { max-width: 56ch; color: #526056; line-height: 1.65; }
+.pasadia-event .button { margin-top: 1rem; }
+.pasadia-event .pasadia-logistics { margin-top: .8rem; font-size: .9rem; }
+.pasadia-event-prices { background: #fff; color: #062619; padding: clamp(1.25rem, 4vw, 2.75rem); border: 1px solid #d9e1d5; border-radius: 16px; }
+.pasadia-event-prices time { font-weight: 700; color: #507010; }
+.pasadia-event-prices dl > div { border-top: 1px solid #d9e1d5; margin-top: 1.15rem; padding-top: 1.15rem; }
+.pasadia-event-prices dd { margin: .12rem 0 0; font-size: clamp(1.8rem, 4vw, 2.55rem); font-weight: 800; letter-spacing: -.04em; }
+.pasadia-event-prices small { font-size: .82rem; font-weight: 600; letter-spacing: normal; }
+@media (max-width: 700px) { .pasadia-event-layout { grid-template-columns: 1fr; } }

@@ -327,7 +327,9 @@ def test_known_sender_must_confirm_identity_before_links(intake, configured, mon
     for _ in range(4):
         onboarding.tick()
     assert [d[0] for d in deliveries] == ["audio", "question"]
-    assert "Mariana Torres" in deliveries[1][1]["body"]["message"]
+    prompt = deliveries[1][1]["body"]["message"]
+    assert "Responde Confirmo" in prompt
+    assert "3001110099" not in prompt
     assert state(owner)[0]["contact_id"] is None
     followup(event, "Confirmo", events, configured, "confirmed-known-sender")
     for _ in range(4):

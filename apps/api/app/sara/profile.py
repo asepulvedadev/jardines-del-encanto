@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from ..control import service as control
+from ..fair_campaign import runtime_knowledge
 from .profile_models import Profile, ProfileUpdate
 
 DEFAULT = Profile(
@@ -105,6 +106,6 @@ def context(db):
     return {
         "name": "Configuración publicada de Sara",
         "content": json.dumps(
-            {k: data[k] for k in ("version", *Profile.model_fields)}, ensure_ascii=False
+            {**{k: data[k] for k in ("version", *Profile.model_fields)}, "knowledge": runtime_knowledge(data["knowledge"])}, ensure_ascii=False
         ),
     }

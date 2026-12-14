@@ -132,6 +132,11 @@ def _isolated(frame):
         for key in ("CRM_DATABASE_URL", "ZERNIO_CONFIG_DIR", "ZERNIO_HTTPS_PROXY")
         if key in os.environ
     }
+    if frame.get("operation") == "followup_submit":
+        # Only the audio continuation child needs the private voice-state verifier.
+        for key in ("ELEVENLABS_GATEWAY_URL", "ELEVENLABS_GATEWAY_TOKEN_FILE"):
+            if key in os.environ:
+                env[key] = os.environ[key]
     try:
         result = subprocess.run(
             [sys.executable, "-I", "-B", "-c", bootstrap, str(root)],

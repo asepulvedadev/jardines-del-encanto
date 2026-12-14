@@ -6,6 +6,9 @@ RUN pip install --no-cache-dir --require-hashes --prefix=/install -r requirement
 FROM python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb0631049a569652aa4ffc4501769049ae45c72
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /install /usr/local
 COPY app ./app
 COPY migrations ./migrations

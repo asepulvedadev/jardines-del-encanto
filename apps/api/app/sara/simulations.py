@@ -136,7 +136,7 @@ def tick():
                 {
                     "messages": transcript.copy(),
                     "instructions": profile.instructions(row["profile"]),
-                    "knowledge": row["profile"]["knowledge"],
+                    "knowledge": profile.runtime_knowledge(row["profile"]["knowledge"]),
                 },
                 timeout=45,
             )
